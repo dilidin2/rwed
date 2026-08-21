@@ -12,7 +12,7 @@ other compositor.
   exists while a dictation session is in flight; Sway spawns it on a
   keybind and it exits after pasting.
 - **100% local STT** — [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
-  compiled into the binary via `whisper-rs`. Vulkan on the RX 7900 XT,
+  compiled into the binary via `whisper-rs`, with a Vulkan backend and
   automatic CPU-int8 fallback.
 - **End-of-speech**: re-press the same key (tap-to-commit, the primary
   flow) or let the energy VAD commit after a silence window (hands-free).
@@ -116,7 +116,7 @@ recording (and clicking it toggles).
 
 ```sh
 rwed doctor     # uinput, mic, Vulkan dGPU, swaymsg, model, clipboard…
-rwed bench      # per-device load/infer times — verify the 7900 XT is picked
+rwed bench      # per-device load/infer times — verify the dGPU is picked
 ```
 
 ## Usage
