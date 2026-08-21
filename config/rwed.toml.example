@@ -67,8 +67,10 @@ extra_hallucinations = []
 # After Whisper transcribes, the text is sent to any OpenAI-compatible
 # /v1/chat/completions server (llama.cpp llama-server, Ollama, LM Studio,
 # vLLM, …) with a strict system prompt: fix obvious speech-recognition
-# errors only — garbled words, broken punctuation, stutters. Never
-# translates, never rewords, replies with bare text.
+# errors — garbled words, broken punctuation, stutters — and resolve
+# self-corrections (keep only the final version). Never translates
+# (English words stay in English), never adds content, replies with bare
+# text.
 #
 # Off by default. The pass is best-effort: if the server is down, slow, or
 # returns anything odd, rwed pastes the raw Whisper transcript instead

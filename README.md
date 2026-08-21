@@ -24,9 +24,10 @@ other compositor.
   Whisper silence artifacts (`assets/hallucinations.txt`).
 - **Optional LLM refine pass** (off by default): any OpenAI-compatible
   endpoint (`llama-server`, Ollama, LM Studio, vLLM, …) fixes obvious
-  speech-recognition errors — garbled words, broken punctuation, stutters.
-  Never translates or rewords. Best-effort: if the server is down or slow,
-  the raw transcript is pasted instead.
+  speech-recognition errors — garbled words, broken punctuation, stutters —
+  and resolves self-corrections ("mi chiamo Matteo, no, Marco" → "mi chiamo
+  Marco"). Never translates: English words stay in English. Best-effort:
+  if the server is down or slow, the raw transcript is pasted instead.
 
 `rwed` = one honest binary, zero cloud.
 

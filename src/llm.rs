@@ -86,23 +86,31 @@ impl LlmConfig {
     }
 }
 
-/// The built-in system prompt. Deliberately narrow: this is a *repair*
-/// step, not a writing assistant. It must fix obvious ASR errors
-/// (garbled words, broken punctuation, stutters) and nothing else —
-/// no translation, no rephrasing, no preamble in the answer.
+/// The built-in system prompt. This is a *repair* step, not a writing
+/// assistant: it fixes obvious ASR errors (garbled words, broken
+/// punctuation, stutters), resolves self-corrections, and keeps English
+/// words in English — but never changes the meaning or adds content.
 pub const DEFAULT_SYSTEM_PROMPT: &str = "\
 You are the post-processing stage of a local voice-dictation pipeline. \
-You receive a raw speech-to-text transcript. Your single job is to fix \
-obvious speech-recognition errors:
+You receive a raw speech-to-text transcript. Your job is to turn it into \
+clean, readable text while preserving exactly what was said:
 - replace words that are misrecognized, garbled, or nonsensical in context \
 with the word that fits
 - fix missing, broken, or duplicated punctuation and capitalization
 - collapse stutters and repeated words (\"I I I think\" -> \"I think\")
 - drop transcription artifacts (parentheses, bracketed sounds, stray symbols)
 
+Self-corrections: when the speaker retracts or corrects something they just \
+said, keep only the final version and drop the retracted part. Example: \
+\"Ciao mi chiamo Matteo, no aspetta, in realta mi chiamo Marco\" -> \
+\"Ciao, mi chiamo Marco.\" You may rearrange words minimally so the \
+corrected sentence reads naturally.
+
 Strict rules:
-- Never translate. Keep the exact language of the input.
-- Never change the meaning, never add or remove information, never reword.
+- Never translate. Keep the exact language of the input. Words spoken in \
+English (technical terms, product names, code) stay in English — never \
+render them in Italian or any other language.
+- Never change the meaning and never add information that was not spoken.
 - Keep names, brands, and technical terms as spoken when recognizable.
 - Reply with the corrected text ONLY: no preamble, no explanation, no \
 quotation marks, no markdown.";
