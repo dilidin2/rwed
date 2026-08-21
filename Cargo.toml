@@ -1,0 +1,42 @@
+[package]
+name = "rwed"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "On-demand, local voice dictation for Sway/Wayland. One binary, no daemon: record on a hotkey, whisper.cpp transcribes, uinput types the text at the cursor."
+license = "MIT"
+repository = "https://github.com/dilidin2/rwed"
+
+[[bin]]
+name = "rwed"
+path = "src/main.rs"
+
+[dependencies]
+# STT — whisper.cpp compiled in via whisper-rs-sys (vendored, CMake build).
+# feature `vulkan`: RDNA3 dGPU path; CPU int8 fallback is automatic at runtime.
+whisper-rs = { version = "0.16", features = ["vulkan", "log_backend"] }
+# Audio capture (ALSA -> PipeWire on this box), 16 kHz mono f32 after in-process resample.
+cpal = "0.18"
+# Wayland clipboard (WLR data-control), in-process — no wl-copy/wl-paste binaries needed.
+wl-clipboard-rs = "0.9"
+# In-process virtual keyboard via /dev/uinput.
+uinput = { version = "0.1", default-features = false }
+# CLI
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+# Cross-thread signal handling for the session process (SIGUSR1 = commit).
+signal-hook = "0.3"
+# sha256 for model verification (no external sha256sum dependency in the binary).
+sha2 = "0.10"
+# fork/setsid/flock/kill for the daemonless process model.
+libc = "0.2"
+anyhow = { version = "1", features = ["backtrace"] }
+log = { version = "0.4", features = ["std"] }
+ureq = { version = "3.4", features = ["json"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

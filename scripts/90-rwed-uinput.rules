@@ -1,0 +1,7 @@
+# /etc/udev/rules.d/90-rwed-uinput.rules
+# Grant the `input` group access to the virtual-input device node so
+# non-root users can create uinput keyboards (rwed types with one).
+# Install: copy to /etc/udev/rules.d/, then:
+#   sudo usermod -aG input $USER   # log out/in afterwards
+#   sudo udevadm control --reload && sudo udevadm trigger
+KERNEL=="uinput", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"

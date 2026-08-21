@@ -1,0 +1,68 @@
+# rwed — Whisper silence/noise hallucination blacklist (kept short on purpose)
+#
+# Matching (see stt.rs): the transcript is normalized (lowercased,
+# punctuation stripped) and discarded if it EQUALS one of these phrases,
+# or if it CONTAINS a phrase tagged with a leading '!'.
+#
+# Seed: [BLANK_AUDIO] + the highest-frequency artifacts from the
+# community corpus (openai/whisper#1873, r/LocalLLaMA "135 phrases"
+# collection). Add new confirmed artifacts here, one per line — no
+# release needed.
+
+!BLANK_AUDIO
+thank you for watching
+thanks for watching
+thank you for watching. applause
+thanks for watching! applause
+thank you for listening
+thanks for listening
+thank you so much
+thank you very much
+thanks a lot
+thank you everyone
+thank you all
+thanks everyone
+i hope you enjoyed this video
+don't forget to subscribe
+please subscribe to my channel
+like and subscribe
+see you next time
+that's all for today
+that's a wrap
+thank you for being here
+apology from the owner of this video
+wow
+whoa
+mhm
+hmm
+uhh
+beep
+applause
+audience applause
+piano music
+relaxing piano music
+the music continues
+audience laughter
+someone is laughing
+a person is laughing
+a dog barking
+birds chirping
+a door opens
+a door closes
+a phone is ringing
+a baby is crying
+people are talking
+indistinct speech
+inaudible speech
+silence
+you
+um
+uh
+oh
+ah
+mm
+# single syllable the multilingual model hallucinates on silence (observed
+# with ggml-small + language=it); "e" is also the Italian conjunction "and" —
+# a session containing only "e" is discarded, longer text is unaffected.
+e
+i mean

@@ -1,0 +1,87 @@
+# rwed configuration — lives at ~/.config/rwed/rwed.toml
+# (rwed runs with a sensible default when this file is absent)
+# This example ships the defaults for an English-speaking user.
+
+# Model name under ~/.local/share/rwed/models/ (rwed model download <name>).
+# "small.en" = fast, punctuated, English-optimized (the honest default).
+# Language aliases also work: rwed model download it → "small" (multilingual),
+# rwed model download it-turbo → "turbo".
+model = "small.en"
+
+# Compute device: "auto" (Vulkan if it loads, else CPU), "vulkan", or "cpu".
+device = "auto"
+
+# Vulkan physical device index, used when device = "vulkan"/"auto".
+# If you have both an iGPU and a dGPU, `rwed bench` shows which index is the dGPU.
+gpu_device = 0
+
+# Microphone: substring of the device name as shown by `wpctl status`
+# or `rwed doctor`. null/omitted = system default (fine on most boxes).
+# input_device = "my-mic"
+
+# --- end of speech ---
+# Seconds of trailing silence before the VAD auto-commits (Mode B,
+# hands-free). Set 2 for a snappier hands-free feel; with tap-to-commit
+# (Mode A) this is only the safety-net timeout.
+silence_commit_s = 5.0
+
+# Hard cap on recording time; forces a commit.
+max_record_s = 60
+
+# --- VAD (energy-based, M1) ---
+# Speech = RMS above (noise floor + speech_margin_db), sustained.
+vad_speech_margin_db = 12.0
+# Silence = RMS below (noise floor + silence_margin_db).
+vad_silence_margin_db = 6.0
+# Consecutive voiced 30 ms frames required before the VAD arms.
+vad_arm_frames = 3
+
+# --- text injection ---
+# auto      = clipboard + Ctrl+Shift+V in terminals (list below), Ctrl+V elsewhere
+# clipboard = always clipboard + Ctrl+V
+# type      = type the text char-by-char via uinput (universal fallback, slower)
+paste_mode = "auto"
+
+# Restore the previous clipboard content ~500 ms after pasting.
+clipboard_restore = true
+
+# Focused window app_id/class values that need Ctrl+Shift+V to paste.
+# Add your terminals here as one-liners — no rebuild needed.
+terminal_classes = [
+    "foot", "wezterm", "alacritty", "kitty", "ghostty", "konsole",
+    "xterm", "gnome-terminal", "urxvt", "rio", "tilix", "contour",
+]
+
+# --- whisper knobs ---
+# Language forced on the model ("en" for .en models, "it"/"fr"/… for the
+# multilingual model, "auto" to detect).
+language = "en"
+
+# Bias the decoder toward your vocabulary/jargon (Whisper initial_prompt).
+initial_prompt = ""
+
+# Extra hallucination phrases, appended to the built-in assets/hallucinations.txt.
+extra_hallucinations = []
+
+# --- optional LLM refine pass (OpenAI-compatible endpoint) ---
+# After Whisper transcribes, the text is sent to any OpenAI-compatible
+# /v1/chat/completions server (llama.cpp llama-server, Ollama, LM Studio,
+# vLLM, …) with a strict system prompt: fix obvious speech-recognition
+# errors only — garbled words, broken punctuation, stutters. Never
+# translates, never rewords, replies with bare text.
+#
+# Off by default. The pass is best-effort: if the server is down, slow, or
+# returns anything odd, rwed pastes the raw Whisper transcript instead
+# (with a notification). Dictation never fails because of the LLM.
+#
+# URL: the server root ("http://127.0.0.1:8080") or the full path to chat
+# completions ("http://127.0.0.1:8080/v1/chat/completions") — both work.
+[llm]
+enabled = false
+url = ""                          # e.g. "http://127.0.0.1:8080" (llama-server)
+model = ""                        # as listed by the server's /v1/models
+api_key = ""                      # optional; most local servers need none
+timeout_s = 10                    # hard cap; on timeout → raw transcript
+temperature = 0.2                 # low on purpose: faithful correction
+max_tokens = 2048                 # includes thinking tokens, keep generous
+system_prompt = ""                # override the built-in prompt (advanced)

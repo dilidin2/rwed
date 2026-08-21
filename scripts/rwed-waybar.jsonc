@@ -1,0 +1,24 @@
+// rwed — waybar indicator (M2)
+//
+// Copy these two snippets into ~/.config/waybar/config.json:
+//   1) the "custom/dictate" block into "modules-right"
+//   2) the "custom" config block next to the existing "custom" section
+// (JSONC: the file is already commented, so pasting verbatim is fine.)
+//
+// The icon lights up while $XDG_RUNTIME_DIR/rwed/active exists — which
+// only happens after the microphone has actually opened. Clicking the
+// icon runs `rwed`, i.e. the same toggle as the Sway keybind.
+
+"custom/dictate": {
+    "format": "",
+    "interval": 1,
+    "exec-if": "test -f $XDG_RUNTIME_DIR/rwed/active",
+    "exec": "echo -n",
+    "on-click": "rwed"
+},
+
+"custom": {
+    "dictate": {
+        // nothing extra needed; exec-if above does the polling
+    }
+}
