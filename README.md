@@ -28,8 +28,7 @@ other compositor.
   Never translates or rewords. Best-effort: if the server is down or slow,
   the raw transcript is pasted instead.
 
-`rwed` = the 20% of Wispr Flow that is actually used, one honest binary,
-zero cloud. See [SPEC.md](SPEC.md) for the full design.
+`rwed` = one honest binary, zero cloud.
 
 ---
 
