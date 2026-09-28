@@ -1,4 +1,5 @@
-//! Microphone capture via cpal (ALSA → PipeWire), resampled to
+//! Microphone capture via cpal (PipeWire backend: shared source, so the mic
+//! stays capturable even while OBS/browser/etc. hold it), resampled to
 //! 16 kHz mono f32 — exactly what whisper.cpp wants.
 //!
 //! We record at the device's *native* rate/channels (guaranteed

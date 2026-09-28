@@ -38,7 +38,7 @@ other compositor.
 | What | Why |
 |---|---|
 | Sway | required — keybinds + focused-window detection (see above) |
-| PipeWire/Pulse | microphone capture (cpal → ALSA) |
+| PipeWire/Pulse | microphone capture (cpal → native PipeWire, shared source — works even while OBS/browser hold the mic) |
 | `curl` | model downloads |
 | Rust stable + CMake | only if building from source (whisper.cpp is compiled in) |
 | `ffmpeg` | optional, only for `rwed test file.wav` |
@@ -65,9 +65,9 @@ cargo build --release
 install -m755 target/release/rwed ~/.local/bin/rwed
 ```
 
-If the build fails on missing ALSA/Vulkan headers or `glslc` (no
-`libasound2-dev`/`libvulkan-dev` with sudo), recreate the vendored header
-tree without sudo:
+If the build fails on missing PipeWire/ALSA/Vulkan headers or `glslc` (no
+`libpipewire-0.3-dev`/`libasound2-dev`/`libvulkan-dev` with sudo), recreate
+the vendored header tree without sudo:
 
 ```sh
 scripts/fetch-headers.sh   # apt-get download + dpkg -x into third_party/headers

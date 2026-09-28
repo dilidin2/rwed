@@ -15,8 +15,12 @@ path = "src/main.rs"
 # STT — whisper.cpp compiled in via whisper-rs-sys (vendored, CMake build).
 # feature `vulkan`: RDNA3 dGPU path; CPU int8 fallback is automatic at runtime.
 whisper-rs = { version = "0.16", features = ["vulkan", "log_backend"] }
-# Audio capture (ALSA -> PipeWire on this box), 16 kHz mono f32 after in-process resample.
-cpal = "0.18"
+# Audio capture, 16 kHz mono f32 after in-process resample.
+# `pipewire` backend: native PipeWire API, so capture is *shared* — the mic
+# stays usable while OBS/browser/etc. hold it (the plain ALSA backend opens
+# the hardware node exclusively and fails with EBUSY in that case). cpal's
+# default_host() prefers PipeWire > PulseAudio > ALSA on Linux.
+cpal = { version = "0.18", features = ["pipewire"] }
 # Wayland clipboard (WLR data-control), in-process — no wl-copy/wl-paste binaries needed.
 wl-clipboard-rs = "0.9"
 # In-process virtual keyboard via /dev/uinput.

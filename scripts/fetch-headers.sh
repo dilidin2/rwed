@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Recreate third_party/headers without sudo (apt-get download + dpkg -x).
-# Needed by dependency builds: cpal → alsa headers, whisper.cpp → Vulkan
-# headers + glslc (build-time shader compiler).
+# Needed by dependency builds: cpal → pipewire + alsa headers, whisper.cpp →
+# Vulkan headers + glslc (build-time shader compiler).
 set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 HDR="$PROJECT_DIR/third_party/headers"
@@ -11,7 +11,7 @@ workdir=$(mktemp -d)
 trap 'rm -rf "$workdir"' EXIT
 cd "$workdir"
 
-apt-get download libasound2-dev libvulkan-dev glslc libshaderc1
+apt-get download libpipewire-0.3-dev libspa-0.2-dev libasound2-dev libvulkan-dev glslc libshaderc1
 for d in *.deb; do
     dpkg -x "$d" "$HDR"
 done
@@ -29,6 +29,18 @@ ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 \
 # lives in the runtime package (installed system-wide).
 ln -sfn /usr/lib/x86_64-linux-gnu/libasound.so.2 \
     "$HDR/usr/lib/x86_64-linux-gnu/libasound.so"
+# Same for PipeWire: the dev deb's libpipewire-0.3.so points at a versioned
+# .so that only exists in the runtime package (installed system-wide).
+ln -sfn /usr/lib/x86_64-linux-gnu/libpipewire-0.3.so.0 \
+    "$HDR/usr/lib/x86_64-linux-gnu/libpipewire-0.3.so"
+# The pipewire/spa .pc files hardcode prefix=/usr, but the headers live in
+# THIS tree, not in /usr/include. Repoint the prefix so pkg-config (via
+# pipewire-sys system-deps) finds the local headers and libs.
+for pc in libpipewire-0.3 libspa-0.2; do
+    sed -i -e "s|^prefix=/usr$|prefix=$HDR|" \
+           -e "s|^includedir=\${prefix}/include$|includedir=\${prefix}/usr/include|" \
+        "$HDR/usr/lib/x86_64-linux-gnu/pkgconfig/$pc.pc"
+done
 
 # glslc needs libshaderc.so.1 from the extracted libshaderc1 package. It
 # CANNOT rely on LD_LIBRARY_PATH: cargo overrides [env] values for build
