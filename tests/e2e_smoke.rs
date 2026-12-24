@@ -26,7 +26,7 @@ fn model_present() -> bool {
 /// Write 5 s of 16-bit PCM mono 16 kHz digital silence as a WAV file.
 fn write_silence_wav(path: &Path) {
     let rate = 16_000u32;
-    let data_len = (rate * 5 * 2) as u32; // 16-bit mono
+    let data_len = rate * 5 * 2; // 16-bit mono
     let mut w = Vec::with_capacity(44 + data_len as usize);
     w.extend_from_slice(b"RIFF");
     w.extend_from_slice(&(36 + data_len).to_le_bytes());
@@ -47,7 +47,11 @@ fn write_silence_wav(path: &Path) {
 #[test]
 fn help_exits_zero() {
     let out = bin().arg("--help").output().expect("spawn rwed --help");
-    assert!(out.status.success(), "rwed --help failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "rwed --help failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
@@ -58,12 +62,19 @@ fn five_seconds_of_silence_produce_no_text() {
     }
     let wav = std::env::temp_dir().join("rwed_e2e_silence_test.wav");
     write_silence_wav(&wav);
-    let out = bin().arg("test").arg(&wav).output().expect("spawn rwed test");
+    let out = bin()
+        .arg("test")
+        .arg(&wav)
+        .output()
+        .expect("spawn rwed test");
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let _ = std::fs::remove_file(&wav);
     assert!(out.status.success(), "rwed test failed: {stdout}");
     let guarded = stdout.contains("discarded") || stdout.contains("raw        : \"\"");
-    assert!(guarded, "silence produced text or bypassed the guard:\n{stdout}");
+    assert!(
+        guarded,
+        "silence produced text or bypassed the guard:\n{stdout}"
+    );
 }
 
 #[test]
@@ -74,7 +85,11 @@ fn fixture_speech_transcribes_to_nonempty_text() {
     }
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/it_speech.wav");
     assert!(fixture.exists(), "missing fixture: {}", fixture.display());
-    let out = bin().arg("test").arg(&fixture).output().expect("spawn rwed test");
+    let out = bin()
+        .arg("test")
+        .arg(&fixture)
+        .output()
+        .expect("spawn rwed test");
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(out.status.success(), "rwed test failed: {stdout}");
     let raw = stdout
