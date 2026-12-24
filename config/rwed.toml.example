@@ -1,18 +1,19 @@
 # rwed configuration — lives at ~/.config/rwed/rwed.toml
 # (rwed runs with a sensible default when this file is absent)
-# This example ships the defaults for an English-speaking user.
+# This example ships the defaults.
 
 # Model name under ~/.local/share/rwed/models/ (rwed model download <name>).
-# "small.en" = fast, punctuated, English-optimized (the honest default).
-# Language aliases also work: rwed model download it → "small" (multilingual),
-# rwed model download it-turbo → "turbo".
-model = "small.en"
+# One bundle ships: parakeet-v3 = NVIDIA parakeet-tdt-0.6b-v3 int8 ONNX
+# (sherpa-onnx, CPU, multilingual with automatic language detection).
+# Legacy whisper names ("small.en", "it", "it-turbo", …) fold into it.
+model = "parakeet-v3"
 
-# Compute device: "auto" (Vulkan if it loads, else CPU), "vulkan", or "cpu".
+# Compute device: kept for compatibility. The engine runs on CPU;
+# "auto"/"vulkan"/"cpu" are accepted and ignored (logged once).
 device = "auto"
 
-# Vulkan physical device index, used when device = "vulkan"/"auto".
-# If you have both an iGPU and a dGPU, `rwed bench` shows which index is the dGPU.
+# Vulkan physical device index: kept for compatibility, ignored
+# (the engine is CPU-only).
 gpu_device = 0
 
 # Microphone: substring of the device name as shown by `wpctl status`
@@ -28,7 +29,7 @@ silence_commit_s = 5.0
 # Hard cap on recording time; forces a commit.
 max_record_s = 60
 
-# --- VAD (energy-based, M1) ---
+# --- VAD (energy-based) ---
 # Speech = RMS above (noise floor + speech_margin_db), sustained.
 vad_speech_margin_db = 12.0
 # Silence = RMS below (noise floor + silence_margin_db).
@@ -52,19 +53,16 @@ terminal_classes = [
     "xterm", "gnome-terminal", "urxvt", "rio", "tilix", "contour",
 ]
 
-# --- whisper knobs ---
-# Language forced on the model ("en" for .en models, "it"/"fr"/… for the
-# multilingual model, "auto" to detect).
+# --- engine knobs ---
+# Language hint: kept for compatibility. The parakeet bundle detects the
+# language itself (Italian, English, …); the hint is ignored.
 language = "en"
-
-# Bias the decoder toward your vocabulary/jargon (Whisper initial_prompt).
-initial_prompt = ""
 
 # Extra hallucination phrases, appended to the built-in assets/hallucinations.txt.
 extra_hallucinations = []
 
 # --- optional LLM refine pass (OpenAI-compatible endpoint) ---
-# After Whisper transcribes, the text is sent to any OpenAI-compatible
+# After the ASR transcribes, the text is sent to any OpenAI-compatible
 # /v1/chat/completions server (llama.cpp llama-server, Ollama, LM Studio,
 # vLLM, …) with a strict system prompt: fix obvious speech-recognition
 # errors — garbled words, broken punctuation, stutters — and resolve
@@ -73,7 +71,7 @@ extra_hallucinations = []
 # text.
 #
 # Off by default. The pass is best-effort: if the server is down, slow, or
-# returns anything odd, rwed pastes the raw Whisper transcript instead
+# returns anything odd, rwed pastes the raw transcript instead
 # (with a notification). Dictation never fails because of the LLM.
 #
 # URL: the server root ("http://127.0.0.1:8080") or the full path to chat
