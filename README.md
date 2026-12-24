@@ -46,6 +46,7 @@ focused-window detection. Sway remains supported as a legacy backend
 | `curl` | model downloads |
 | Rust stable | only to build from source; the first build fetches the sherpa-onnx static ONNX runtime from GitHub (network needed once) |
 | `ffmpeg` | optional: `rwed test file.wav` and the e2e silence fixture |
+| `notify-send` (libnotify) | optional: desktop notifications when a paste is blocked; without it rwed works silently |
 | udev rule + `input` group | write access to `/dev/uinput` (one-time, `sudo`) |
 
 ## Install
@@ -54,15 +55,7 @@ The binary lives at `~/.local/bin/rwed` — make sure `~/.local/bin` is in
 your `$PATH`. First run auto-creates an annotated default config at
 `~/.config/rwed/rwed.toml`.
 
-**Prebuilt** — grab the latest release from the GitHub repo and put it
-there:
-
-```sh
-curl -LO https://github.com/dilidin2/rwed/releases/latest/download/rwed
-install -Dm755 rwed ~/.local/bin/rwed
-```
-
-**From source**:
+No release is published yet — build from source:
 
 ```sh
 cargo build --release
