@@ -180,11 +180,11 @@ pub fn install_log_capture() {
 /// line; captured engine log lines win when present.
 pub fn backend_summary() -> String {
     let logs = recent_logs();
-    if let Some(line) = logs
-        .iter()
-        .rev()
-        .find(|l| l.contains("sherpa") || l.contains("onnx"))
-    {
+    if let Some(line) = logs.iter().rev().find(|l| {
+        (l.contains("sherpa") || l.contains("onnx"))
+            && !l.contains("[WARN]")
+            && !l.contains("[ERROR]")
+    }) {
         return line.clone();
     }
     "sherpa-onnx (ONNX Runtime, CPU, int8)".to_string()
