@@ -2,7 +2,7 @@
 
 Repo: /home/matteo/Projects/rwed (origin: github.com/dilidin2/rwed, branch main)
 Board team: rwed
-Units: 4, for 2 agents. Claim one unit each, by id, on the board.
+Units: 5, for 2 agents. Claim one unit each, by id, on the board.
 
 ## Decisions fixed by this plan (do not relitigate)
 
@@ -15,7 +15,12 @@ Units: 4, for 2 agents. Claim one unit each, by id, on the board.
   Moonshine (English only).
 - No new Wayland deps: niri IPC is `niri msg -j <subcmd>` over
   $NIRI_SOCKET, parsed with serde_json (already a dependency).
-- No CI until Matteo approves it (proposed separately, not a unit).
+- CI: approved by Matteo. GitHub Actions on ubuntu: `cargo fmt
+  --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`,
+  on push/PR plus manual dispatch (unit U5).
+- Waybar mic indicator: retired. It never worked properly, sway
+  included. U4 removes the README step and deletes the snippet; no
+  replacement is in scope.
 
 ## Rules for the agents
 
@@ -33,6 +38,9 @@ Units: 4, for 2 agents. Claim one unit each, by id, on the board.
   their files, wait, re-run, and post what you see.
 - Toolchain: Rust stable (rust-version 1.88), cargo, gates from the repo
   root. Dependencies come from crates.io only.
+- Introduce no new rustfmt or clippy warnings: CI (U5) enforces
+  `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`
+  over the whole tree.
 - No sudo, ever. If a gate needs root, stop and post on the board.
 - If the build fails on missing system libraries (PipeWire/ALSA/Vulkan/
   onnxruntime devel packages), post the zypper package names on the
@@ -132,11 +140,33 @@ matching Cargo.toml), CHANGELOG.md in Keep a Changelog format with the
 shipped 0.1.0 and an entry for this work (niri support, ASR swap,
 removed config keys), README rewritten niri-first with Sway documented
 as legacy, config/rwed.toml.example synced with the final Config
-struct.
-owns: README.md, CHANGELOG.md, LICENSE, config/rwed.toml.example
-not: src/**, Cargo.toml, Cargo.lock, scripts/**, assets/**
+struct. Also retire the dead waybar mic indicator: remove its README
+step and delete scripts/rwed-waybar.jsonc.
+owns: README.md, CHANGELOG.md, LICENSE, config/rwed.toml.example,
+  scripts/rwed-waybar.jsonc (deletion)
+not: src/**, Cargo.toml, Cargo.lock, assets/**, every other script in
+  scripts/**
 depends: U1, U2, U3
 done: test -s LICENSE && test -s CHANGELOG.md && cargo test --quiet
 probe: another agent follows README.md from scratch in a scratch
   directory (build, install, configure, run doctor) and posts every
   step that misleads or fails.
+
+## U5 CI workflow
+
+goal: a push to main, a pull request, and a manual `gh workflow run`
+trigger a GitHub Actions job on ubuntu-latest that installs the system
+-dev packages the crate needs (after U2 that means the PipeWire/ALSA
+devel libs; iterate until green), caches cargo, and runs `cargo fmt
+--check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`.
+All three pass on the current tree.
+owns: .github/workflows/ci.yml
+not: everything else. If fmt or clippy flags a file you do not own,
+  post it on the board and let the owning unit fix it; never weaken
+  the workflow to force a pass.
+depends: U1, U2
+done: python3 -c "import yaml; yaml.safe_load(open('.github/workflows/ci.yml'))"
+probe: another agent triggers `gh workflow run ci.yml --repo
+  dilidin2/rwed`, follows it with `gh run watch` to a conclusion, and
+  posts the run URL and result. If red, diagnose workflow config vs
+  code and post the diagnosis.
