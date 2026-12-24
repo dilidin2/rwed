@@ -232,7 +232,7 @@ pub fn run() -> ! {
 fn read_next_frame(
     buf: &Mutex<Vec<f32>>,
     read_pos: &mut usize,
-    frame: &mut Vec<f32>,
+    frame: &mut [f32],
 ) -> Option<usize> {
     let chunk = {
         let guard = buf.lock().unwrap();
@@ -387,9 +387,8 @@ mod tests {
                     assert!(take > 0 && take <= FRAME_SAMPLES);
                     // Data must be contiguous with the cursor: frame k starts
                     // exactly where the previous frame ended.
-                    for k in 0..take {
-                        assert_eq!(frame[k], (read + k) as f32, "non-contiguous sample at {k}");
-                    }
+                    let expected: Vec<f32> = (read..read + take).map(|i| i as f32).collect();
+                    assert_eq!(&frame[..take], &expected, "non-contiguous sample");
                     assert_eq!(
                         read_pos,
                         read + take,
@@ -437,9 +436,8 @@ mod tests {
         loop {
             match read_next_frame(&buf, &mut read_pos, &mut frame) {
                 Some(take) => {
-                    for k in 0..take {
-                        assert_eq!(frame[k], (read + k) as f32, "lost or duplicated sample");
-                    }
+                    let expected: Vec<f32> = (read..read + take).map(|i| i as f32).collect();
+                    assert_eq!(&frame[..take], &expected, "lost or duplicated sample");
                     read += take;
                     if read >= TOTAL {
                         break;

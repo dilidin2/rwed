@@ -139,7 +139,7 @@ pub fn toggle() -> Result<ToggleOutcome> {
             // Lock acquired — held until this process tree dies.
             let pid = unsafe { fork() };
             match pid {
-                -1 => Err(io::Error::last_os_error()).map_err(Into::into),
+                -1 => Err(io::Error::last_os_error().into()),
                 0 => {
                     // Child: run the session *in place* and never return.
                     // Returning would drop `lock` below, closing the fd
@@ -167,7 +167,7 @@ pub fn start() -> Result<ToggleOutcome> {
         Ok(()) => {
             let pid = unsafe { fork() };
             match pid {
-                -1 => Err(io::Error::last_os_error()).map_err(Into::into),
+                -1 => Err(io::Error::last_os_error().into()),
                 0 => {
                     // Child: see toggle() — the session runs in place so
                     // the flock-carrying `lock` is never dropped.

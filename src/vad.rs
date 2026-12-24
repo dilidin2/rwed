@@ -183,7 +183,7 @@ mod tests {
             assert_ne!(v.process(&SILENT, DT), VadEvent::Commit);
         }
         assert_eq!(v.state(), VadState::Idle);
-        assert!(v.trim_range(10 * 16_000 as u64).is_none());
+        assert!(v.trim_range(160_000).is_none());
     }
 
     /// A noise click (isolated loud frames) must not arm (arm_frames guard).
@@ -231,7 +231,7 @@ mod tests {
 
         // Trim: starts 300 ms before the first speech frame (sample 14400),
         // i.e. at 9600.
-        let (s, e) = v.trim_range(100 * 480 as u64).unwrap();
+        let (s, e) = v.trim_range(48_000).unwrap();
         assert_eq!(s, 9600);
         assert!(e > s);
     }

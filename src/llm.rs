@@ -202,28 +202,31 @@ mod tests {
 
     #[test]
     fn url_normalization() {
-        let mut c = LlmConfig::default();
-        c.url = "http://127.0.0.1:8080".into();
-        assert_eq!(
-            c.completions_url(),
-            "http://127.0.0.1:8080/chat/completions"
-        );
-        c.url = "http://127.0.0.1:8080/".into();
-        assert_eq!(
-            c.completions_url(),
-            "http://127.0.0.1:8080/chat/completions"
-        );
-        // full path (with any prefix) is used as-is
-        c.url = "http://127.0.0.1:8080/v1/chat/completions/".into();
-        assert_eq!(
-            c.completions_url(),
-            "http://127.0.0.1:8080/v1/chat/completions"
-        );
-        c.url = "https://api.example.com".into();
-        assert_eq!(
-            c.completions_url(),
-            "https://api.example.com/chat/completions"
-        );
+        let cases = [
+            (
+                "http://127.0.0.1:8080",
+                "http://127.0.0.1:8080/chat/completions",
+            ),
+            (
+                "http://127.0.0.1:8080/",
+                "http://127.0.0.1:8080/chat/completions",
+            ),
+            (
+                "http://127.0.0.1:8080/v1/chat/completions/",
+                "http://127.0.0.1:8080/v1/chat/completions",
+            ),
+            (
+                "https://api.example.com",
+                "https://api.example.com/chat/completions",
+            ),
+        ];
+        for (url, expected) in cases {
+            let c = LlmConfig {
+                url: url.into(),
+                ..LlmConfig::default()
+            };
+            assert_eq!(c.completions_url(), expected);
+        }
     }
 
     #[test]

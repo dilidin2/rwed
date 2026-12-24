@@ -180,9 +180,8 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             Ok(())
         }
         Some(Command::Cancel) => {
-            match crate::toggle::cancel()? {
-                pid => println!("cancel requested (session pid {pid})"),
-            }
+            let pid = crate::toggle::cancel()?;
+            println!("cancel requested (session pid {pid})");
             Ok(())
         }
         Some(Command::Doctor { quiet }) => {

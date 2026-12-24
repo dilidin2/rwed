@@ -220,20 +220,12 @@ pub fn open(opts: RecorderOptions) -> Result<Recorder> {
     // Many ALSA devices (USB mics among them) only expose S16, not f32.
     // Try f32 first, then fall back to i16 — the callback converts either
     // way via cpal's FromSample.
-    let stream = build_stream::<f32>(
-        &device,
-        cfg.clone(),
-        &buf,
-        &count,
-        &err_box,
-        &res,
-        native_channels,
-    )
-    .or_else(|e_f32| {
-        build_stream::<i16>(&device, cfg, &buf, &count, &err_box, &res, native_channels)
-            .map_err(|e_i16| e_i16.context(format!("(f32 attempt failed first: {e_f32:#})")))
-    })
-    .with_context(|| format!("building input stream ({device_name})"))?;
+    let stream = build_stream::<f32>(&device, cfg, &buf, &count, &err_box, &res, native_channels)
+        .or_else(|e_f32| {
+            build_stream::<i16>(&device, cfg, &buf, &count, &err_box, &res, native_channels)
+                .map_err(|e_i16| e_i16.context(format!("(f32 attempt failed first: {e_f32:#})")))
+        })
+        .with_context(|| format!("building input stream ({device_name})"))?;
     stream
         .play()
         .context("starting input stream (PipeWire/Pulse error?)")?;

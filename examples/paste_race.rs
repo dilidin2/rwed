@@ -28,7 +28,6 @@ fn main() {
 
     // 3) uinput Ctrl+Shift+V (same sequence as inject.rs click_combo)
     use uinput::event::keyboard::{Key, Keyboard};
-    use uinput::Device;
     let dev = uinput::default()
         .expect("uinput open")
         .name("paste-race")
