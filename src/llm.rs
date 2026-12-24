@@ -204,14 +204,26 @@ mod tests {
     fn url_normalization() {
         let mut c = LlmConfig::default();
         c.url = "http://127.0.0.1:8080".into();
-        assert_eq!(c.completions_url(), "http://127.0.0.1:8080/chat/completions");
+        assert_eq!(
+            c.completions_url(),
+            "http://127.0.0.1:8080/chat/completions"
+        );
         c.url = "http://127.0.0.1:8080/".into();
-        assert_eq!(c.completions_url(), "http://127.0.0.1:8080/chat/completions");
+        assert_eq!(
+            c.completions_url(),
+            "http://127.0.0.1:8080/chat/completions"
+        );
         // full path (with any prefix) is used as-is
         c.url = "http://127.0.0.1:8080/v1/chat/completions/".into();
-        assert_eq!(c.completions_url(), "http://127.0.0.1:8080/v1/chat/completions");
+        assert_eq!(
+            c.completions_url(),
+            "http://127.0.0.1:8080/v1/chat/completions"
+        );
         c.url = "https://api.example.com".into();
-        assert_eq!(c.completions_url(), "https://api.example.com/chat/completions");
+        assert_eq!(
+            c.completions_url(),
+            "https://api.example.com/chat/completions"
+        );
     }
 
     #[test]

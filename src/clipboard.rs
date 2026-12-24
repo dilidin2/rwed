@@ -12,9 +12,11 @@ use wl_clipboard_rs::paste::{
 /// Put `text` on the regular (Ctrl+C/V) clipboard.
 pub fn set_text(text: &str) -> anyhow::Result<()> {
     let opts = Options::new();
-    opts
-        .copy(Source::Bytes(text.as_bytes().to_vec().into()), CopyMime::Text)
-        .map_err(|e| anyhow::anyhow!("clipboard set: {e}"))
+    opts.copy(
+        Source::Bytes(text.as_bytes().to_vec().into()),
+        CopyMime::Text,
+    )
+    .map_err(|e| anyhow::anyhow!("clipboard set: {e}"))
 }
 
 /// Read the current clipboard as text, or None when empty/unsupported.

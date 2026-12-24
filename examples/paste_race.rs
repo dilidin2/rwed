@@ -17,9 +17,11 @@ fn main() {
 
     // 1) in-process clipboard set, exactly like rwed clipboard::set_text
     let opts = Options::new();
-    opts
-        .copy(Source::Bytes(text.clone().into_bytes().into()), MimeType::Text)
-        .expect("clipboard set");
+    opts.copy(
+        Source::Bytes(text.clone().into_bytes().into()),
+        MimeType::Text,
+    )
+    .expect("clipboard set");
 
     // 2) wait the configurable gap
     std::thread::sleep(std::time::Duration::from_millis(delay));
@@ -46,10 +48,7 @@ fn main() {
                 .ok();
             if let Some(o) = &out {
                 if String::from_utf8_lossy(&o.stdout).contains("paste-race") {
-                    eprintln!(
-                        "device registered after {} ms",
-                        start.elapsed().as_millis()
-                    );
+                    eprintln!("device registered after {} ms", start.elapsed().as_millis());
                     break;
                 }
             }

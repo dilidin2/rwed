@@ -174,7 +174,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 Err(e) => return Err(e),
             }
             Ok(())
-        },
+        }
         Some(Command::Status) => {
             print_status()?;
             Ok(())
@@ -188,14 +188,19 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Some(Command::Doctor { quiet }) => {
             let report = crate::doctor::run_doctor(quiet);
             if quiet {
-                println!("{}", if report.all_ok { "ok" } else { "problems found" });
+                println!(
+                    "{}",
+                    if report.all_ok {
+                        "ok"
+                    } else {
+                        "problems found"
+                    }
+                );
             }
             std::process::exit(if report.all_ok { 0 } else { 2 });
         }
         Some(Command::Bench) => crate::bench::run_bench(),
-        Some(Command::Test { input, raw }) => {
-            crate::test_cmd::run_test(input.as_deref(), raw)
-        }
+        Some(Command::Test { input, raw }) => crate::test_cmd::run_test(input.as_deref(), raw),
         Some(Command::Model { action }) => match action {
             ModelAction::List => {
                 let models = crate::model::list_models();
@@ -229,7 +234,15 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 let name = name.unwrap_or_else(|| "small.en".into());
                 let r = crate::model::resolve_name(&name);
                 let (sha, ok) = crate::model::verify(&r.model)?;
-                println!("{}: {sha} ({})", r.model, if ok { "verified" } else { "NOT in cache — treat as suspect" });
+                println!(
+                    "{}: {sha} ({})",
+                    r.model,
+                    if ok {
+                        "verified"
+                    } else {
+                        "NOT in cache — treat as suspect"
+                    }
+                );
                 Ok(())
             }
             ModelAction::Remove { name } => {

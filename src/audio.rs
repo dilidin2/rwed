@@ -88,16 +88,22 @@ fn pick_input_device(host: &cpal::Host, wanted: Option<&str>) -> Result<cpal::De
     let devices: Vec<(String, cpal::Device)> = host
         .input_devices()
         .context("enumerating input devices")?
-        .filter_map(|d| d.description().ok().map(|desc| (desc.name().to_string(), d)))
+        .filter_map(|d| {
+            d.description()
+                .ok()
+                .map(|desc| (desc.name().to_string(), d))
+        })
         .collect();
-    match devices.into_iter().find(|(name, _)| name.to_lowercase().contains(&wanted)) {
+    match devices
+        .into_iter()
+        .find(|(name, _)| name.to_lowercase().contains(&wanted))
+    {
         Some((_, dev)) => Ok(dev),
         None => {
             let avail: Vec<String> = host
                 .input_devices()
                 .map(|devs| {
-                    devs
-                        .filter_map(|d| d.description().ok().map(|desc| desc.name().to_string()))
+                    devs.filter_map(|d| d.description().ok().map(|desc| desc.name().to_string()))
                         .collect()
                 })
                 .unwrap_or_default();
@@ -157,9 +163,7 @@ where
                     let mono: Vec<f32> = if channels >= 2 {
                         data.chunks(channels as usize)
                             .map(|c| {
-                                c.iter()
-                                    .map(|&s| s.to_sample::<f32>())
-                                    .sum::<f32>()
+                                c.iter().map(|&s| s.to_sample::<f32>()).sum::<f32>()
                                     / channels as f32
                             })
                             .collect()
@@ -217,13 +221,17 @@ pub fn open(opts: RecorderOptions) -> Result<Recorder> {
     // Try f32 first, then fall back to i16 — the callback converts either
     // way via cpal's FromSample.
     let stream = build_stream::<f32>(
-        &device, cfg.clone(), &buf, &count, &err_box, &res, native_channels,
+        &device,
+        cfg.clone(),
+        &buf,
+        &count,
+        &err_box,
+        &res,
+        native_channels,
     )
     .or_else(|e_f32| {
         build_stream::<i16>(&device, cfg, &buf, &count, &err_box, &res, native_channels)
-            .map_err(|e_i16| {
-                e_i16.context(format!("(f32 attempt failed first: {e_f32:#})"))
-            })
+            .map_err(|e_i16| e_i16.context(format!("(f32 attempt failed first: {e_f32:#})")))
     })
     .with_context(|| format!("building input stream ({device_name})"))?;
     stream

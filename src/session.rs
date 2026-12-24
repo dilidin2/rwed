@@ -38,13 +38,11 @@ fn install_signal_handlers() {
     }
 }
 
-/// Short label of the configured compute device for the status line.
-fn device_label(cfg: &Config) -> String {
-    if cfg.device == "cpu" {
-        "cpu".into()
-    } else {
-        format!("vulkan[{}]", cfg.gpu_device)
-    }
+/// Short label of the engine for the status line. The sherpa-onnx
+/// engine is CPU-only, so this is always "cpu" (the config device and
+/// gpu_device keys are kept for compatibility and ignored).
+fn device_label(_cfg: &Config) -> String {
+    "cpu".into()
 }
 
 /// Write the waybar/status state file. Called only after the microphone has
@@ -70,7 +68,9 @@ fn cleanup_active() {
 
 enum LoopExit {
     /// Commit with the VAD's trim range (None if it never armed).
-    Commit { trimmed: Option<(u64, u64)> },
+    Commit {
+        trimmed: Option<(u64, u64)>,
+    },
     Cancel,
     /// The capture stream stopped delivering data (dead thread, ALSA hang).
     StreamDead,
@@ -196,10 +196,11 @@ pub fn run() -> ! {
             break LoopExit::Cancel;
         }
         // Dead-stream watchdog: bail instead of waiting out the hard cap.
-        if start.elapsed() > Duration::from_secs(2)
-            && last_data.elapsed() > Duration::from_secs(2)
+        if start.elapsed() > Duration::from_secs(2) && last_data.elapsed() > Duration::from_secs(2)
         {
-            eprintln!("rwed: no audio from the microphone for 2 s — capture stream is dead; aborting");
+            eprintln!(
+                "rwed: no audio from the microphone for 2 s — capture stream is dead; aborting"
+            );
             break LoopExit::StreamDead;
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -228,7 +229,11 @@ pub fn run() -> ! {
 /// stay intact for the whole session so `run_commit` can index it with the
 /// VAD's absolute sample offsets (buffer grows to at most `max_record_s`:
 /// 16 kHz x f32 x 60 s ≈ 3.8 MB, negligible).
-fn read_next_frame(buf: &Mutex<Vec<f32>>, read_pos: &mut usize, frame: &mut Vec<f32>) -> Option<usize> {
+fn read_next_frame(
+    buf: &Mutex<Vec<f32>>,
+    read_pos: &mut usize,
+    frame: &mut Vec<f32>,
+) -> Option<usize> {
     let chunk = {
         let guard = buf.lock().unwrap();
         let start = *read_pos;
@@ -270,20 +275,20 @@ fn run_commit(cfg: &Config, recorder: &Recorder, trimmed: Option<(u64, u64)>) {
     );
 
     // Model: lazy-loaded at commit so *recording* start stays < 50 ms.
-    let model = match load_model_with_fallback(cfg) {
+    let model = match load_model(cfg) {
         Ok(m) => m,
         Err(e) => {
             eprintln!("rwed: model load failed: {e:#}");
-            notify::notify("rwed", &format!("model failed to load:\n{e:#}\nrun: rwed doctor"));
+            notify::notify(
+                "rwed",
+                &format!("model failed to load:\n{e:#}\nrun: rwed doctor"),
+            );
             return;
         }
     };
 
     let opts = stt::TranscribeOpts {
         language: &cfg.language,
-        initial_prompt: &cfg.initial_prompt,
-        suppress_blank: true,
-        suppress_nst: true,
     };
     let raw = match model.transcribe(&clip, &opts) {
         Ok(t) => t,
@@ -331,10 +336,10 @@ fn run_commit(cfg: &Config, recorder: &Recorder, trimmed: Option<(u64, u64)>) {
     notify::notify("rwed", &format!("injected: {final_text}"));
 }
 
-/// Load the configured model; on GPU failure fall back to CPU with a
-/// notification (SPEC §6.3: automatic fallback).
-fn load_model_with_fallback(cfg: &Config) -> anyhow::Result<stt::Model> {
-    use crate::stt::device_choice;
+/// Load the configured bundle. The engine is CPU-only (sherpa-onnx):
+/// the config device/gpu_device keys are accepted but ignored, warned once.
+fn load_model(cfg: &Config) -> anyhow::Result<stt::Model> {
+    stt::log_cpu_only_note(&cfg.device);
     let path = crate::model::model_path(&cfg.model);
     if !std::path::Path::new(&path).exists() {
         anyhow::bail!(
@@ -343,27 +348,7 @@ fn load_model_with_fallback(cfg: &Config) -> anyhow::Result<stt::Model> {
             cfg.model
         );
     }
-    let choice = device_choice(&cfg.device, cfg.gpu_device);
-    if !choice.use_gpu {
-        return stt::Model::load(&path, false, choice.gpu_device)
-            .map_err(|e| anyhow::anyhow!("model load (cpu): {e}"));
-    }
-    match stt::Model::load(&path, true, choice.gpu_device) {
-        Ok(m) => {
-            log::info!(
-                "model loaded (Vulkan, gpu_device={}) {}",
-                choice.gpu_device,
-                path
-            );
-            Ok(m)
-        }
-        Err(e) => {
-            log::warn!("Vulkan model load failed ({e}); falling back to CPU");
-            notify::notify("rwed", "Vulkan unavailable — using CPU (slow)");
-            stt::Model::load(&path, false, choice.gpu_device)
-                .map_err(|e| anyhow::anyhow!("model load (cpu): {e}"))
-        }
-    }
+    stt::Model::load(&path).map_err(|e| anyhow::anyhow!("model load: {e}"))
 }
 
 fn exit_now(code: i32) -> ! {
@@ -392,7 +377,11 @@ mod tests {
         let mut read = 0usize;
         loop {
             // The buffer must be intact after *every* read, not just at the end.
-            assert_eq!(buf.lock().unwrap().len(), TOTAL, "buffer was drained mid-read");
+            assert_eq!(
+                buf.lock().unwrap().len(),
+                TOTAL,
+                "buffer was drained mid-read"
+            );
             match read_next_frame(&buf, &mut read_pos, &mut frame) {
                 Some(take) => {
                     assert!(take > 0 && take <= FRAME_SAMPLES);
@@ -401,12 +390,20 @@ mod tests {
                     for k in 0..take {
                         assert_eq!(frame[k], (read + k) as f32, "non-contiguous sample at {k}");
                     }
-                    assert_eq!(read_pos, read + take, "cursor must advance by exactly what was read");
+                    assert_eq!(
+                        read_pos,
+                        read + take,
+                        "cursor must advance by exactly what was read"
+                    );
                     read += take;
                 }
                 None => {
                     assert_eq!(read, TOTAL, "cursor exhausted early");
-                    assert_eq!(buf.lock().unwrap().len(), TOTAL, "buffer must survive a full read-through");
+                    assert_eq!(
+                        buf.lock().unwrap().len(),
+                        TOTAL,
+                        "buffer must survive a full read-through"
+                    );
                     break;
                 }
             }
@@ -452,7 +449,11 @@ mod tests {
             }
         }
         writer.join().unwrap();
-        assert_eq!(buf.lock().unwrap().len(), TOTAL, "appended samples must never be lost");
+        assert_eq!(
+            buf.lock().unwrap().len(),
+            TOTAL,
+            "appended samples must never be lost"
+        );
         assert_eq!(read, TOTAL);
     }
 }

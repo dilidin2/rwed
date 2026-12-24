@@ -52,7 +52,12 @@ pub struct EnergyVad {
 }
 
 impl EnergyVad {
-    pub fn new(speech_margin_db: f32, silence_margin_db: f32, arm_frames: u32, silence_commit_s: f32) -> Self {
+    pub fn new(
+        speech_margin_db: f32,
+        silence_margin_db: f32,
+        arm_frames: u32,
+        silence_commit_s: f32,
+    ) -> Self {
         Self {
             window: VecDeque::with_capacity(200),
             window_frames: 200, // ~6 s
@@ -165,7 +170,7 @@ mod tests {
     const DT: f32 = 1.0 / 30.0;
     const SILENT: [f32; FRAME_SAMPLES] = [0.0; FRAME_SAMPLES]; // -90 dB
     const LOUD: [f32; FRAME_SAMPLES] = [0.5; FRAME_SAMPLES]; // -6 dB
-    // Between floor+6 (-84 dB) and floor+12 (-78 dB): rms 1e-4 = -80 dB.
+                                                             // Between floor+6 (-84 dB) and floor+12 (-78 dB): rms 1e-4 = -80 dB.
     const MID: [f32; FRAME_SAMPLES] = [0.0001; FRAME_SAMPLES];
 
     /// SPEC §9 invariant: a silent clip must not even arm the VAD —
@@ -173,7 +178,8 @@ mod tests {
     #[test]
     fn silence_never_arms_or_commits() {
         let mut v = vad();
-        for _ in 0..30 * 10 { // 10 s of digital silence
+        for _ in 0..30 * 10 {
+            // 10 s of digital silence
             assert_ne!(v.process(&SILENT, DT), VadEvent::Commit);
         }
         assert_eq!(v.state(), VadState::Idle);
@@ -184,10 +190,15 @@ mod tests {
     #[test]
     fn isolated_noise_clicks_do_not_arm() {
         let mut v = vad();
-        for _ in 0..30 { v.process(&SILENT, DT); }
-        for _ in 0..20 { // 20 clicks, 10 silent frames apart
+        for _ in 0..30 {
+            v.process(&SILENT, DT);
+        }
+        for _ in 0..20 {
+            // 20 clicks, 10 silent frames apart
             assert_eq!(v.process(&LOUD, DT), VadEvent::None);
-            for _ in 0..10 { v.process(&SILENT, DT); }
+            for _ in 0..10 {
+                v.process(&SILENT, DT);
+            }
         }
         assert_eq!(v.state(), VadState::Idle);
     }
@@ -195,8 +206,12 @@ mod tests {
     #[test]
     fn arms_on_sustained_speech_and_commits_after_commit_window() {
         let mut v = vad();
-        for _ in 0..30 { v.process(&SILENT, DT); } // warm the floor
-        for _ in 0..7 { v.process(&LOUD, DT); } // 210 ms of speech
+        for _ in 0..30 {
+            v.process(&SILENT, DT);
+        } // warm the floor
+        for _ in 0..7 {
+            v.process(&LOUD, DT);
+        } // 210 ms of speech
         assert_eq!(v.state(), VadState::Armed);
 
         let mut commit_at: Option<usize> = None;
@@ -209,7 +224,10 @@ mod tests {
         // 5 s / (1/30 s) ≈ 150 frames of consecutive silence (±a couple of
         // frames for f32 accumulation of the silence clock).
         let i = commit_at.expect("expected a commit within 200 silent frames");
-        assert!((145..=155).contains(&i), "commit at frame {i}, expected ~150");
+        assert!(
+            (145..=155).contains(&i),
+            "commit at frame {i}, expected ~150"
+        );
 
         // Trim: starts 300 ms before the first speech frame (sample 14400),
         // i.e. at 9600.
@@ -224,19 +242,31 @@ mod tests {
     #[test]
     fn mid_band_frame_breaks_silence_run() {
         let mut v = vad();
-        for _ in 0..30 { v.process(&SILENT, DT); }
-        for _ in 0..7 { v.process(&LOUD, DT); }
+        for _ in 0..30 {
+            v.process(&SILENT, DT);
+        }
+        for _ in 0..7 {
+            v.process(&LOUD, DT);
+        }
         assert_eq!(v.state(), VadState::Armed);
 
         // 200 silent frames with no mid-band interruption would commit at
         // frame 149; we only want to prove the run mechanics, so interrupt
         // early: 149 silent, one mid, 149 silent — still no commit.
         for i in 0..149 {
-            assert_ne!(v.process(&SILENT, DT), VadEvent::Commit, "unexpected commit at frame {i}");
+            assert_ne!(
+                v.process(&SILENT, DT),
+                VadEvent::Commit,
+                "unexpected commit at frame {i}"
+            );
         }
         v.process(&MID, DT);
         for i in 0..149 {
-            assert_ne!(v.process(&SILENT, DT), VadEvent::Commit, "silence run was not reset at frame {i}");
+            assert_ne!(
+                v.process(&SILENT, DT),
+                VadEvent::Commit,
+                "silence run was not reset at frame {i}"
+            );
         }
     }
 

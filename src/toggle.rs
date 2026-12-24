@@ -159,12 +159,10 @@ pub fn start() -> Result<ToggleOutcome> {
 
     let lock = open_lock()?;
     match try_lock(&lock) {
-        Err(e) if e.raw_os_error() == Some(EWOULDBLOCK) => {
-            Err(anyhow!(
-                "a session is already recording (pid {:?})",
-                read_session_pid()
-            ))
-        }
+        Err(e) if e.raw_os_error() == Some(EWOULDBLOCK) => Err(anyhow!(
+            "a session is already recording (pid {:?})",
+            read_session_pid()
+        )),
         Err(e) => Err(anyhow!("flock: {e}")),
         Ok(()) => {
             let pid = unsafe { fork() };
@@ -187,9 +185,7 @@ pub fn start() -> Result<ToggleOutcome> {
 pub fn stop() -> Result<Option<i32>> {
     let lock = open_lock()?;
     match try_lock(&lock) {
-        Err(e) if e.raw_os_error() == Some(EWOULDBLOCK) => {
-            Ok(Some(signal_session(libc::SIGUSR1)?))
-        }
+        Err(e) if e.raw_os_error() == Some(EWOULDBLOCK) => Ok(Some(signal_session(libc::SIGUSR1)?)),
         Err(e) => Err(anyhow!("flock: {e}")),
         Ok(()) => Ok(None),
     }

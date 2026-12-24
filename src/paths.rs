@@ -14,12 +14,16 @@ fn xdg(var: &str, home_fallback: &str) -> PathBuf {
 
 /// `~/.config/rwed/rwed.toml`
 pub fn config_file() -> PathBuf {
-    xdg("XDG_CONFIG_HOME", ".config").join("rwed").join("rwed.toml")
+    xdg("XDG_CONFIG_HOME", ".config")
+        .join("rwed")
+        .join("rwed.toml")
 }
 
 /// `~/.local/share/rwed/models/`
 pub fn models_dir() -> PathBuf {
-    xdg("XDG_DATA_HOME", ".local/share").join("rwed").join("models")
+    xdg("XDG_DATA_HOME", ".local/share")
+        .join("rwed")
+        .join("models")
 }
 
 /// `$XDG_RUNTIME_DIR/rwed/` — session state visible to waybar.

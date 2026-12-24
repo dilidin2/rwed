@@ -1,9 +1,12 @@
-//! whisper.cpp via whisper-rs: model loading (Vulkan dGPU with automatic
-//! CPU fallback) + transcription with the anti-hallucination knobs.
+//! sherpa-onnx (ONNX Runtime) backend: bundle loading (CPU, int8) and
+//! transcription of 16 kHz mono f32 audio.
 //!
-//! whisper.cpp logs (device selection, backend init) are routed through
-//! the `log` crate (feature `log_backend`) into a small ring buffer so
-//! `rwed doctor` can report which GPU was actually chosen.
+//! The engine is CPU-only by design: sherpa-onnx drives ONNX Runtime on
+//! the CPU, so the config `device`/`gpu_device` keys are accepted but
+//! ignored (log_cpu_only_note says so once).
+//!
+//! Log lines from the `log` crate are routed into a small ring buffer so
+//! `rwed doctor` and `rwed bench` can report the backend in use.
 
 use std::collections::VecDeque;
 use std::io::Write;
@@ -12,116 +15,104 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use anyhow::{anyhow, Result};
-use whisper_rs::{
-    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperError,
-};
 
-/// Map the config's `device` setting to whisper params.
-/// `auto` tries GPU first and lets the caller fall back on error.
-pub struct DeviceChoice {
-    pub use_gpu: bool,
-    pub gpu_device: i32,
-}
-
-pub fn device_choice(device: &str, gpu_device: i32) -> DeviceChoice {
-    match device {
-        "cpu" => DeviceChoice {
-            use_gpu: false,
-            gpu_device: 0,
-        },
-        _ => DeviceChoice {
-            use_gpu: true,
-            gpu_device,
-        },
-    }
-}
-
-#[allow(dead_code)] // fields kept for future diagnostics (status, doctor)
-pub struct Model {
-    ctx: WhisperContext,
-    pub path: String,
-    pub use_gpu: bool,
-    pub gpu_device: i32,
-}
-
+/// One transcription request. The language hint is informational only:
+/// the parakeet bundle picks the language internally. Empty or "auto"
+/// means "let the engine decide".
 pub struct TranscribeOpts<'a> {
-    pub language: &'a str, // "en" or "auto"
-    pub initial_prompt: &'a str,
-    pub suppress_blank: bool,
-    pub suppress_nst: bool,
+    pub language: &'a str,
+}
+
+/// A loaded parakeet bundle (encoder + decoder + joiner + tokens).
+pub struct Model {
+    recognizer: sherpa_onnx::OfflineRecognizer,
 }
 
 impl Model {
-    pub fn load(
-        path: &str,
-        use_gpu: bool,
-        gpu_device: i32,
-    ) -> Result<Self, WhisperError> {
-        let mut params = WhisperContextParameters::default();
-        params.use_gpu = use_gpu;
-        params.gpu_device = gpu_device;
-        let ctx = WhisperContext::new_with_params(path, params)?;
-        Ok(Self {
-            ctx,
-            path: path.to_string(),
-            use_gpu,
-            gpu_device,
-        })
-    }
+    /// Load the bundle at `path` (a directory holding
+    /// encoder/decoder/joiner .int8.onnx files and tokens.txt).
+    pub fn load(path: &str) -> Result<Self> {
+        use sherpa_onnx::{
+            OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig,
+        };
 
-    #[allow(dead_code)]
-    fn path_ref(&self) -> &str {
-        &self.path
+        let dir = std::path::Path::new(path);
+        const NEEDED: [&str; 4] = [
+            "encoder.int8.onnx",
+            "decoder.int8.onnx",
+            "joiner.int8.onnx",
+            "tokens.txt",
+        ];
+        let missing: Vec<&str> = NEEDED
+            .iter()
+            .copied()
+            .filter(|f| !dir.join(f).exists())
+            .collect();
+        if !missing.is_empty() {
+            return Err(anyhow!(
+                "bundle at {path} is missing: {} (run: rwed model download parakeet-v3)",
+                missing.join(", ")
+            ));
+        }
+
+        let threads = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4)
+            .clamp(1, 8) as i32;
+
+        let mut config = OfflineRecognizerConfig::default();
+        config.model_config.transducer = OfflineTransducerModelConfig {
+            encoder: Some(dir.join("encoder.int8.onnx").to_string_lossy().into_owned()),
+            decoder: Some(dir.join("decoder.int8.onnx").to_string_lossy().into_owned()),
+            joiner: Some(dir.join("joiner.int8.onnx").to_string_lossy().into_owned()),
+        };
+        config.model_config.tokens = Some(dir.join("tokens.txt").to_string_lossy().into_owned());
+        config.model_config.provider = Some("cpu".into());
+        config.model_config.num_threads = threads;
+
+        let recognizer = OfflineRecognizer::create(&config)
+            .ok_or_else(|| anyhow!("sherpa-onnx create failed (bundle unreadable at {path}?)"))?;
+        Ok(Self { recognizer })
     }
 
     /// Transcribe 16 kHz mono f32 audio. Returns the raw joined text
-    /// (hallucination filtering is the caller's job — `rwed test` wants
+    /// (hallucination filtering is the caller's job: `rwed test` wants
     /// to see both stages).
     pub fn transcribe(&self, audio: &[f32], opts: &TranscribeOpts<'_>) -> Result<String> {
-        let mut state = self.ctx.create_state()?;
-
-        let mut full = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-        full.set_no_timestamps(true);
-        full.set_print_progress(false);
-        full.set_suppress_blank(opts.suppress_blank);
-        full.set_suppress_nst(opts.suppress_nst);
-        if opts.language.is_empty() || opts.language == "auto" {
-            full.set_language(None); // auto-detect
-        } else {
-            full.set_language(Some(opts.language));
+        if !opts.language.is_empty() && opts.language != "auto" {
+            log::info!(
+                "language hint {:?} ignored: the parakeet bundle detects the language itself",
+                opts.language
+            );
         }
-        if !opts.initial_prompt.is_empty() {
-            full.set_initial_prompt(opts.initial_prompt);
-        }
-
         let t0 = Instant::now();
-        state
-            .full(full, audio)
-            .map_err(|e| anyhow!("whisper full(): {e}"))?;
-        let elapsed = t0.elapsed();
-
-        let n = state.full_n_segments();
-        let mut text = String::new();
-        for i in 0..n.max(0) {
-            if let Some(seg) = state.get_segment(i) {
-                if let Ok(s) = seg.to_str_lossy() {
-                    text.push_str(s.trim());
-                    text.push(' ');
-                }
-            }
-        }
+        let stream = self.recognizer.create_stream();
+        stream.accept_waveform(16_000, audio);
+        self.recognizer.decode(&stream);
+        let text = stream.get_result().map(|r| r.text).unwrap_or_default();
         let text = text.trim().to_string();
+        let elapsed = t0.elapsed();
         log::info!(
             "transcribed {} samples ({:.1}s) in {elapsed:?}",
             audio.len(),
-            audio.len() as f32 / 16000.0
+            audio.len() as f32 / 16_000.0
         );
         Ok(text)
     }
 }
 
+/// Warn once that the engine ignores the GPU config keys.
+pub fn log_cpu_only_note(device: &str) {
+    if device != "cpu" {
+        static ONCE: AtomicBool = AtomicBool::new(false);
+        if !ONCE.swap(true, Ordering::Relaxed) {
+            log::warn!("engine is CPU-only (sherpa-onnx); device/gpu_device ({device}) ignored");
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
-// whisper.cpp log capture
+// log capture
 // ---------------------------------------------------------------------------
 
 static VERBOSE: AtomicBool = AtomicBool::new(false);
@@ -146,9 +137,6 @@ pub fn recent_logs() -> Vec<String> {
 }
 
 pub fn install_log_capture() {
-    // Route whisper.cpp/ggml logs into the `log` crate.
-    whisper_rs::install_logging_hooks();
-
     struct RwedLog;
     impl log::Log for RwedLog {
         fn enabled(&self, _metadata: &log::Metadata) -> bool {
@@ -160,7 +148,11 @@ pub fn install_log_capture() {
                 eprintln!("{line}");
             }
             if let Some(p) = SESSION_LOG.lock().unwrap().as_ref() {
-                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+                if let Ok(mut f) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(p)
+                {
                     let _ = writeln!(f, "{line}");
                 }
             }
@@ -183,32 +175,19 @@ pub fn install_log_capture() {
     });
 }
 
-/// Compact summary of which backend whisper.cpp actually loaded (from
-/// the captured logs): e.g. "ggml_vulkan: device count: 2" + driver line.
+/// Compact summary of the backend in use. The sherpa-onnx engine has a
+/// single backend (ONNX Runtime on the CPU), so the summary is a fixed
+/// line; captured engine log lines win when present.
 pub fn backend_summary() -> String {
     let logs = recent_logs();
-    // The decisive line is the backend selection: "using Vulkan0 backend"
-    // (or "using CPU backend"). Show that one, not the whole init log.
-    let using: Vec<String> = logs
+    if let Some(line) = logs
         .iter()
-        .filter(|l| l.contains("using") && l.contains("backend"))
-        .map(|l| l.clone())
-        .collect();
-    if let Some(line) = using.into_iter().next_back() {
-        return line;
+        .rev()
+        .find(|l| l.contains("sherpa") || l.contains("onnx"))
+    {
+        return line.clone();
     }
-    // Fallback: no selection line captured — report what we do have.
-    let mut summary: Vec<String> = logs
-        .iter()
-        .filter(|l| l.contains("Vulkan") || l.contains("ggml_cpu") || l.contains("CPU"))
-        .map(|l| l.clone())
-        .collect();
-    summary.dedup();
-    if summary.is_empty() {
-        "no backend log lines captured".to_string()
-    } else {
-        summary.join(" | ")
-    }
+    "sherpa-onnx (ONNX Runtime, CPU, int8)".to_string()
 }
 
 /// Normalize a transcript for blacklist matching: lowercase, strip
@@ -262,23 +241,25 @@ pub fn filter_hallucinations(raw: &str, blacklist: &[String]) -> Option<String> 
 mod tests {
     use super::*;
 
-    fn list() -> Vec<String> {
-        crate::config::hallucination_list(&crate::config::Config::default())
-    }
-
     #[test]
-    fn drops_known_hallucinations_and_keeps_speech() {
-        let list = list();
+    fn drops_blacklisted_phrases_and_keeps_speech() {
+        let list: Vec<String> = vec!["wow".into(), "!blank audio".into()];
         // exact match (punctuation-insensitive)
-        assert!(filter_hallucinations("Thank you for watching.", &list).is_none());
-        assert!(filter_hallucinations("wow", &list).is_none());
-        // '!' containment entry
-        assert!(filter_hallucinations("[BLANK_AUDIO]", &list).is_none());
+        assert!(filter_hallucinations("Wow!", &list).is_none());
+        // '!' entry: containment
+        assert!(filter_hallucinations("the blank audio continues", &list).is_none());
         // empty / non-verbatim
         assert!(filter_hallucinations("", &list).is_none());
         assert!(filter_hallucinations("   ", &list).is_none());
         // real speech survives
         assert!(filter_hallucinations("hello world, this is a test", &list).is_some());
+    }
+
+    #[test]
+    fn shipped_blacklist_parses() {
+        let list = crate::config::hallucination_list(&crate::config::Config::default());
+        assert!(!list.is_empty());
+        assert!(list.iter().any(|p| p == "um"));
     }
 
     #[test]

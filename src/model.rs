@@ -1,7 +1,15 @@
 //! Model management (SPEC §7): list, download (curl, resumable, with
 //! progress), sha256 verification, removal.
 //!
-//! The sha256 of each model is computed at download time and cached in
+//! One model family ships: the parakeet TDT 0.6B v3 int8 ONNX bundle
+//! (sherpa-onnx export). A "model" is a directory under the models dir
+//! holding encoder/decoder/joiner graphs plus tokens.txt; the sha256
+//! cache stores one digest per file.
+//!
+//! Legacy whisper names ("small.en", "it-turbo", …) and language aliases
+//! resolve to the single bundle: there is exactly one model now.
+//!
+//! The sha256 of each file is computed at download time and cached in
 //! `sha256.json` next to the models; `rwed doctor` recomputes on demand.
 
 use std::fs;
@@ -13,80 +21,61 @@ use anyhow::{anyhow, Context, Result};
 use crate::config::Config;
 use crate::paths;
 
-/// ~/.local/share/rwed/models/<name>.bin
+/// Canonical name of the shipped model (directory under the models dir).
+pub const DEFAULT_MODEL: &str = "parakeet-v3";
+
+/// HuggingFace repo of the sherpa-onnx int8 export of parakeet-tdt-0.6b-v3.
+const BUNDLE_REPO: &str = "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8";
+
+/// Bundle files, downloaded and verified one by one.
+const BUNDLE_FILES: [&str; 4] = [
+    "encoder.int8.onnx",
+    "decoder.int8.onnx",
+    "joiner.int8.onnx",
+    "tokens.txt",
+];
+
+/// ~/.local/share/rwed/models/<name>/ (one directory per bundle)
 pub fn model_path(name: &str) -> String {
     paths::models_dir()
-        .join(format!("{name}.bin"))
+        .join(canonical_name(name))
         .to_string_lossy()
         .to_string()
 }
 
-pub fn sha_cache() -> PathBuf {
-    paths::models_dir().join("sha256.json")
+/// Map any CLI/config model name to the canonical bundle name.
+/// Parakeet-family names pass through (room for future variants);
+/// everything else (legacy whisper sizes, language aliases, typos) folds
+/// into the single shipped model.
+pub fn canonical_name(input: &str) -> String {
+    let s = input.trim().to_lowercase();
+    if s.contains("parakeet") {
+        s
+    } else {
+        DEFAULT_MODEL.to_string()
+    }
 }
 
-/// Official whisper.cpp model files (ggerganov's HF mirror).
-pub fn model_url(name: &str) -> String {
-    format!("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{name}.bin")
-}
-
-/// A CLI model name, resolved to a concrete whisper.cpp file.
+/// A CLI model name, resolved to a concrete bundle.
 pub struct ResolvedModel {
-    /// Concrete model name (ggml-{model}.bin), e.g. "small" or "small.en".
+    /// Canonical bundle name, e.g. "parakeet-v3".
     pub model: String,
-    /// Some(lang) when the input was a language alias ("it", "fr", …) or a
-    /// "<lang>-<size>" pair ("it-turbo").
+    /// Always None: the bundle is multilingual and picks the language
+    /// internally. Kept for CLI compatibility (main.rs prints a usage
+    /// hint when it is Some).
     pub language: Option<String>,
 }
 
-/// Model sizes accepted after a language code ("it-turbo" → "turbo").
-const MODEL_SIZES: [&str; 9] = [
-    "tiny", "base", "small", "medium", "large", "large-v1", "large-v2", "large-v3", "turbo",
-];
-
-/// Resolve a CLI model name into a concrete model.
-///
-/// - "en"          → small.en (the built-in default)
-/// - "<lang>"      → small, the multilingual model (Italian, French, …);
-///                   whisper has no per-language files, the multilingual
-///                   models cover every language
-/// - "<lang>-<size>" → that size, multilingual ("it-turbo" → turbo)
-/// - anything else passes through unchanged ("small", "large-v3-turbo",
-///   "medium-q5_0", …)
-///
-/// Official model names never start with a 2–3-letter language code followed
-/// by a dash, so the alias syntax cannot collide with a real name.
+/// Resolve a CLI model name into the single shipped bundle.
 pub fn resolve_name(input: &str) -> ResolvedModel {
-    let s = input.trim().to_lowercase();
-    if s == "en" {
-        return ResolvedModel { model: "small.en".into(), language: None };
-    }
-    let ascii_alpha = |t: &str| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphabetic());
-    if ascii_alpha(&s) {
-        // A bare 2–3-letter word is treated as a language code.
-        if (2..=3).contains(&s.len()) {
-            return ResolvedModel {
-                model: "small".into(),
-                language: Some(s),
-            };
-        }
-        // Bare official sizes pass through ("small", "turbo", …).
-        return ResolvedModel { model: input.trim().into(), language: None };
-    }
-    if let Some((lang, rest)) = s.split_once('-') {
-        if ascii_alpha(lang) && (2..=3).contains(&lang.len()) && MODEL_SIZES.contains(&rest) {
-            return ResolvedModel {
-                model: rest.to_string(),
-                language: Some(lang.to_string()),
-            };
-        }
-    }
-    // Passthrough: official names ("large-v3-turbo"), quantized variants
-    // ("medium-q5_0"), anything we don't recognize.
     ResolvedModel {
-        model: input.trim().into(),
+        model: canonical_name(input),
         language: None,
     }
+}
+
+fn bundle_url(file: &str) -> String {
+    format!("https://huggingface.co/{BUNDLE_REPO}/resolve/main/{file}")
 }
 
 pub fn list_models() -> Vec<(String, u64)> {
@@ -97,10 +86,10 @@ pub fn list_models() -> Vec<(String, u64)> {
     let mut out = Vec::new();
     for e in rd.flatten() {
         let p = e.path();
-        if p.extension().is_some_and(|x| x == "bin") {
-            let size = e.metadata().map(|m| m.len()).unwrap_or(0);
+        if p.is_dir() {
+            let size = dir_size(&p);
             out.push((
-                p.file_stem()
+                p.file_name()
                     .map(|s| s.to_string_lossy().to_string())
                     .unwrap_or_default(),
                 size,
@@ -111,27 +100,46 @@ pub fn list_models() -> Vec<(String, u64)> {
     out
 }
 
+fn dir_size(p: &Path) -> u64 {
+    let mut total = 0u64;
+    let Ok(rd) = fs::read_dir(p) else {
+        return total;
+    };
+    for e in rd.flatten() {
+        let path = e.path();
+        match fs::metadata(&path) {
+            Ok(m) if m.is_dir() => total += dir_size(&path),
+            Ok(m) => total += m.len(),
+            Err(_) => {}
+        }
+    }
+    total
+}
+
+fn sha_cache() -> PathBuf {
+    paths::models_dir().join("sha256.json")
+}
+
 fn load_sha() -> serde_json::Value {
     fs::read_to_string(sha_cache())
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or(serde_json::Value::Object(serde_json::Map::new()))
+        .unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))
 }
 
 fn save_sha(v: &serde_json::Value) -> Result<()> {
     let dir = paths::models_dir();
     fs::create_dir_all(&dir).context("creating models dir")?;
-    fs::write(sha_cache(), serde_json::to_string_pretty(v)?)
-        .context("writing sha256.json")
+    fs::write(sha_cache(), serde_json::to_string_pretty(v)?).context("writing sha256.json")
 }
 
 fn sha256_file(path: &Path) -> Result<String> {
-    use std::io::{BufReader, Read};
     use sha2::{Digest, Sha256};
+    use std::io::{BufReader, Read};
     let mut hasher = Sha256::new();
-    let mut reader = BufReader::new(fs::File::open(path).with_context(|| {
-        format!("opening {} for sha256", path.display())
-    })?);
+    let mut reader = BufReader::new(
+        fs::File::open(path).with_context(|| format!("opening {} for sha256", path.display()))?,
+    );
     let mut buf = [0u8; 1 << 16];
     loop {
         let n = reader.read(&mut buf)?;
@@ -143,112 +151,137 @@ fn sha256_file(path: &Path) -> Result<String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
-pub fn download(name: &str) -> Result<String> {
-    let dir = paths::models_dir();
-    fs::create_dir_all(&dir).context("creating models dir")?;
-    let dest = dir.join(format!("{name}.bin"));
-
-    // Already there and verified?
-    if dest.exists() {
-        let sha = sha256_file(&dest)?;
-        let known = load_sha();
-        if known.get(name).and_then(|v| v.as_str()) == Some(sha.as_str()) {
-            return Ok(format!("{} is already up to date", dest.display()));
-        }
-        println!("local copy changed; re-verifying…");
+/// Download one URL into `tmp` with curl: resume first, restart fresh if
+/// the partial file is not a prefix the server accepts.
+fn curl_download(url: &str, tmp: &Path) -> Result<()> {
+    let tmp_s = tmp.to_string_lossy().to_string();
+    let resume = Command::new("curl")
+        .args(["-fL", "-C", "-", "--retry", "3", "-o", &tmp_s, url])
+        .stderr(Stdio::inherit())
+        .stdout(Stdio::null())
+        .status();
+    if matches!(&resume, Ok(s) if s.success()) {
+        return Ok(());
     }
-
-    let url = model_url(name);
-    let tmp = dir.join(format!("{name}.bin.part"));
-    println!("downloading {name}");
-    println!("  {url}");
-    // curl: -L redirects, -C - resume, --no-progress is off (we keep the
-    // progress bar on stderr so the user sees it live).
-    let status = Command::new("curl")
-        .args([
-            "-fL",
-            "-C", "-",
-            "--retry",
-            "3",
-            "-o",
-            &tmp.to_string_lossy(),
-            &url,
-        ])
+    let _ = fs::remove_file(tmp);
+    println!("resuming failed, restarting download…");
+    let fresh = Command::new("curl")
+        .args(["-fL", "--retry", "3", "-o", &tmp_s, url])
         .stderr(Stdio::inherit())
         .stdout(Stdio::null())
         .status()
         .context("spawning curl (is it installed?)")?;
-    if !status.success() {
-        // curl -C - fails when the partial file is not a prefix (server
-        // mismatch); retry fresh.
-        if tmp.exists() {
-            println!("resuming failed, restarting download…");
-            let _ = fs::remove_file(&tmp);
-            let status = Command::new("curl")
-                .args(["-fL", "--retry", "3", "-o", &tmp.to_string_lossy(), &url])
-                .stderr(Stdio::inherit())
-                .stdout(Stdio::null())
-                .status()
-                .context("spawning curl (retry)")?;
-            if !status.success() {
-                let _ = fs::remove_file(&tmp);
-                return Err(anyhow!("curl failed (exit {status})"));
-            }
-        } else {
-            return Err(anyhow!("curl failed (exit {status})"));
+    if !fresh.success() {
+        let _ = fs::remove_file(tmp);
+        return Err(anyhow!("curl failed (exit {fresh})"));
+    }
+    Ok(())
+}
+
+pub fn download(name: &str) -> Result<String> {
+    let name = canonical_name(name);
+    let dir = PathBuf::from(model_path(&name));
+    fs::create_dir_all(&dir).context("creating models dir")?;
+
+    // What is already on disk and still matches the cache?
+    let mut known = load_sha();
+    let mut shas: serde_json::Map<String, serde_json::Value> = known
+        .get(&name)
+        .and_then(|o| o.as_object())
+        .cloned()
+        .unwrap_or_default();
+    let mut missing: Vec<&str> = Vec::new();
+    for f in BUNDLE_FILES {
+        let p = dir.join(f);
+        let cached_ok =
+            p.exists() && shas.get(f).and_then(|v| v.as_str()) == sha256_file(&p).ok().as_deref();
+        if !cached_ok {
+            missing.push(f);
         }
     }
+    if missing.is_empty() {
+        return Ok(format!("{name} is already up to date ({})", dir.display()));
+    }
 
-    let sha = sha256_file(&tmp)?;
-    println!("sha256: {sha}");
+    for f in &missing {
+        let url = bundle_url(f);
+        println!("downloading {f}");
+        println!("  {url}");
+        let tmp = dir.join(format!("{f}.part"));
+        curl_download(&url, &tmp)?;
+        let sha = sha256_file(&tmp)?;
+        println!("  sha256: {sha}");
+        fs::rename(&tmp, dir.join(f)).context("moving model file into place")?;
+        shas.insert((*f).to_string(), serde_json::Value::String(sha));
+        // Persist after every file so an interrupted download resumes.
+        known
+            .as_object_mut()
+            .ok_or_else(|| anyhow!("sha256.json is corrupt"))?
+            .insert(name.clone(), serde_json::Value::Object(shas.clone()));
+        save_sha(&known)?;
+    }
 
-    fs::rename(&tmp, &dest).context("moving model into place")?;
-
-    let mut known = load_sha();
-    let obj = known
-        .as_object_mut()
-        .ok_or_else(|| anyhow!("sha256.json is corrupt"))?;
-    obj.insert(name.to_string(), serde_json::Value::String(sha.clone()));
-    save_sha(&known)?;
-
-    let size = fs::metadata(&dest)?.len();
+    let size: u64 = BUNDLE_FILES
+        .iter()
+        .filter_map(|f| fs::metadata(dir.join(f)).ok())
+        .map(|m| m.len())
+        .sum();
     Ok(format!(
-        "installed {} ({} MiB, sha256 {sha})",
-        dest.display(),
-        size / (1024 * 1024)
+        "installed {name} ({} MiB) in {}",
+        size / (1024 * 1024),
+        dir.display()
     ))
 }
 
 pub fn verify(name: &str) -> Result<(String, bool)> {
-    let mpath = model_path(name);
-    let p = Path::new(&mpath);
-    if !p.exists() {
+    let name = canonical_name(name);
+    let dir = PathBuf::from(model_path(&name));
+    if !dir.exists() {
         return Err(anyhow!("model {name} not found"));
     }
-    let sha = sha256_file(p)?;
     let known = load_sha();
-    let ok = known.get(name).and_then(|v| v.as_str()) == Some(sha.as_str());
-    Ok((sha, ok))
+    let mut parts: Vec<String> = Vec::new();
+    let mut all_ok = true;
+    for f in BUNDLE_FILES {
+        let sha = match sha256_file(&dir.join(f)) {
+            Ok(s) => s,
+            Err(e) => {
+                all_ok = false;
+                parts.push(format!("{f}=missing ({e})"));
+                continue;
+            }
+        };
+        let cached_ok = known
+            .get(&name)
+            .and_then(|o| o.get(f))
+            .and_then(|v| v.as_str())
+            == Some(sha.as_str());
+        if !cached_ok {
+            all_ok = false;
+        }
+        parts.push(format!("{f}={sha}"));
+    }
+    Ok((parts.join("; "), all_ok))
 }
 
 pub fn remove(name: &str) -> Result<()> {
-    let mpath = model_path(name);
-    let p = Path::new(&mpath);
-    if !p.exists() {
+    let name = canonical_name(name);
+    let dir = PathBuf::from(model_path(&name));
+    if !dir.exists() {
         return Err(anyhow!("model {name} not found"));
     }
     // SPEC §7: refuse to remove the active default model.
     let cfg = Config::load()?;
-    if cfg.model == name {
+    if canonical_name(&cfg.model) == name {
         return Err(anyhow!(
             "'{name}' is the active model (config `model`) — change \
              ~/.config/rwed/rwed.toml first"
         ));
     }
-    fs::remove_file(p).with_context(|| format!("removing {}", p.display()))?;
+    fs::remove_dir_all(&dir).with_context(|| format!("removing {}", dir.display()))?;
     let mut known = load_sha();
     if let Some(obj) = known.as_object_mut() {
-        obj.remove(name);
+        obj.remove(&name);
         save_sha(&known)?;
     }
     Ok(())
@@ -256,61 +289,47 @@ pub fn remove(name: &str) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_name;
+    use super::*;
 
     #[test]
-    fn bare_language_code_maps_to_multilingual_small() {
-        for code in ["it", "fr", "de", "pt", "zh"] {
-            let r = resolve_name(code);
-            assert_eq!(
-                (r.model.as_str(), r.language.as_deref()),
-                ("small", Some(code)),
-                "code {code}"
-            );
-        }
-        // Case-insensitive, surrounding whitespace trimmed.
-        let r = resolve_name("  IT ");
-        assert_eq!((r.model.as_str(), r.language.as_deref()), ("small", Some("it")));
-    }
-
-    #[test]
-    fn lang_size_pairs_map_to_that_size() {
-        for (input, size) in [
-            ("it-turbo", "turbo"),
-            ("it-base", "base"),
-            ("it-small", "small"),
-            ("es-medium", "medium"),
-            ("de-large-v3", "large-v3"),
-        ] {
-            let r = resolve_name(input);
-            assert_eq!(
-                (r.model.as_str(), r.language.as_deref()),
-                (size, Some(&input[..2])),
-                "input {input}"
-            );
-        }
-    }
-
-    #[test]
-    fn en_is_the_english_default() {
-        let r = resolve_name("en");
-        assert_eq!((r.model.as_str(), r.language.as_deref()), ("small.en", None));
-    }
-
-    #[test]
-    fn official_names_pass_through_unchanged() {
-        for name in [
-            "small",
+    fn legacy_and_alias_names_fold_into_the_bundle() {
+        for input in [
+            "",
             "small.en",
-            "base",
+            "small",
+            "it",
+            "IT",
+            "it-turbo",
             "turbo",
-            "large-v3-turbo",
+            "large-v3",
             "medium-q5_0",
-            "tiny.en-q8_0",
+            "garbage",
         ] {
-            let r = resolve_name(name);
-            assert_eq!(r.model, name, "name {name} must pass through");
-            assert!(r.language.is_none(), "name {name} must not gain a language");
+            assert_eq!(canonical_name(input), DEFAULT_MODEL, "input {input:?}");
         }
+    }
+
+    #[test]
+    fn parakeet_names_pass_through() {
+        assert_eq!(canonical_name("Parakeet-V3"), "parakeet-v3");
+        assert_eq!(
+            canonical_name("sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"),
+            "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
+        );
+    }
+
+    #[test]
+    fn resolve_name_never_claims_a_language() {
+        let r = resolve_name("it");
+        assert_eq!(r.model, DEFAULT_MODEL);
+        assert_eq!(r.language, None);
+    }
+
+    #[test]
+    fn bundle_urls_point_at_the_int8_export() {
+        assert_eq!(
+            bundle_url("tokens.txt"),
+            "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/main/tokens.txt"
+        );
     }
 }

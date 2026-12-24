@@ -8,8 +8,9 @@
 //! With an audio file (wav/mp3/m4a/ogg — anything ffmpeg reads):
 //!   real audio, RTF measured, raw + filtered transcript printed.
 //!
-//! `--raw` skips the hallucination filter (to see what Whisper actually
-//! said); `--device cpu|vulkan` overrides the config for this run.
+//! `--raw` skips the hallucination filter (to see the raw engine output);
+//! `--device cpu|vulkan` is accepted for compatibility but the engine is
+//! CPU-only and ignores it.
 
 use std::process::Stdio;
 use std::time::Instant;
@@ -34,12 +35,9 @@ pub fn run_test(input: Option<&str>, raw: bool) -> Result<()> {
         ));
     }
 
-    // Device: config `device`, overridable via the global --device flag
-    // (applied to cfg by Config::load through RWED_DEVICE).
-    let (use_gpu, gpu_device) = match cfg.device.as_str() {
-        "cpu" => (false, 0),
-        _ => (true, cfg.gpu_device),
-    };
+    // The engine is CPU-only; the config device (and the --device
+    // override) is accepted but ignored, warned once.
+    stt::log_cpu_only_note(&cfg.device);
 
     // --- get the clip -------------------------------------------------------
     let (clip, source) = match input {
@@ -53,8 +51,7 @@ pub fn run_test(input: Option<&str>, raw: bool) -> Result<()> {
 
     // --- load + transcribe ----------------------------------------------------
     let t0 = Instant::now();
-    let model = stt::Model::load(&path, use_gpu, gpu_device)
-        .map_err(|e| anyhow!("model load: {e}"))?;
+    let model = stt::Model::load(&path).map_err(|e| anyhow!("model load: {e}"))?;
     let load_ms = t0.elapsed().as_secs_f32() * 1000.0;
 
     let t1 = Instant::now();
@@ -63,9 +60,6 @@ pub fn run_test(input: Option<&str>, raw: bool) -> Result<()> {
             &clip,
             &stt::TranscribeOpts {
                 language: &cfg.language,
-                initial_prompt: &cfg.initial_prompt,
-                suppress_blank: true,
-                suppress_nst: true,
             },
         )
         .map_err(|e| anyhow!("transcribe: {e}"))?;
@@ -75,12 +69,15 @@ pub fn run_test(input: Option<&str>, raw: bool) -> Result<()> {
     // --- report -----------------------------------------------------------------
     println!("\n=== rwed test ===");
     println!("model      : {path}");
-    println!("device     : {}", if use_gpu { format!("vulkan[{gpu_device}]") } else { "cpu".into() });
+    println!("device     : cpu (sherpa-onnx, int8)");
     println!("backend    : {}", stt::backend_summary());
     println!("source     : {source}");
     println!("clip       : {clip_s:.2}s");
     println!("load       : {load_ms:.0} ms");
-    println!("infer      : {infer_ms:.0} ms   RTF {rtf:.3} ({:.1}x realtime)", 1.0 / rtf.max(0.001));
+    println!(
+        "infer      : {infer_ms:.0} ms   RTF {rtf:.3} ({:.1}x realtime)",
+        1.0 / rtf.max(0.001)
+    );
     println!("raw        : {raw_text:?}");
 
     if raw {
@@ -109,7 +106,9 @@ pub fn run_test(input: Option<&str>, raw: bool) -> Result<()> {
                     "refined    : {out:?}  ({:.0} ms) → would inject this text",
                     t0.elapsed().as_secs_f32() * 1000.0
                 ),
-                None => println!("refined    : (endpoint failed — would inject the raw filtered text)"),
+                None => {
+                    println!("refined    : (endpoint failed — would inject the raw filtered text)")
+                }
             }
         } else {
             println!("refined    : disabled (llm.enabled in rwed.toml)");
@@ -122,12 +121,18 @@ pub fn run_test(input: Option<&str>, raw: bool) -> Result<()> {
 fn load_audio(file: &str) -> Result<Vec<f32>> {
     let out = std::process::Command::new("ffmpeg")
         .args([
-            "-v", "error",
-            "-i", file,
-            "-f", "f32le",
-            "-acodec", "pcm_f32le",
-            "-ar", "16000",
-            "-ac", "1",
+            "-v",
+            "error",
+            "-i",
+            file,
+            "-f",
+            "f32le",
+            "-acodec",
+            "pcm_f32le",
+            "-ar",
+            "16000",
+            "-ac",
+            "1",
             "-",
         ])
         .stdout(Stdio::piped())
@@ -138,7 +143,9 @@ fn load_audio(file: &str) -> Result<Vec<f32>> {
         let msg = String::from_utf8_lossy(&out.stderr);
         return Err(anyhow!("ffmpeg failed on {file}:\n{msg}"));
     }
-    Ok(out.stdout.chunks_exact(4).map(|c| f32::from_le_bytes([
-        c[0], c[1], c[2], c[3],
-    ])).collect())
+    Ok(out
+        .stdout
+        .chunks_exact(4)
+        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect())
 }
