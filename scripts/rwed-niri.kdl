@@ -1,0 +1,20 @@
+// rwed — niri keybinds
+//
+// Merge the two binds below into the `binds { ... }` block of
+// ~/.config/niri/config.kdl, or copy this file next to it and add
+//     include "rwed-niri.kdl"
+// to config.kdl. $mod = Mod (Super). Mod+Space and Mod+Shift+Escape
+// were verified unbound on the reference machine.
+//
+// After editing, validate with: niri validate
+
+binds {
+    // Toggle local dictation: start recording, or commit the running session.
+    "Mod+Space" {
+        spawn "rwed";
+    }
+    // Cancel a running session (drops the audio, pastes nothing).
+    "Mod+Shift+Escape" {
+        spawn "rwed" "cancel";
+    }
+}

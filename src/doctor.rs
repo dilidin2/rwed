@@ -65,7 +65,7 @@ pub fn run_doctor(quiet: bool) -> Report {
             if std::env::var("DISPLAY").is_ok() {
                 add!(
                     Status::Warn,
-                    "no Wayland, X11 detected — clipboard and swaymsg won't work"
+                    "no Wayland, X11 detected — clipboard and compositor IPC won't work"
                 );
             } else {
                 add!(
@@ -76,16 +76,48 @@ pub fn run_doctor(quiet: bool) -> Report {
         }
     }
 
-    // --- 2. swaymsg --------------------------------------------------------
-    match run("swaymsg", &["-t", "get_tree"]) {
-        Some(out) if out.status.success() => add!(Status::Ok, "swaymsg reachable (Sway)"),
-        Some(_) => add!(
-            Status::Fail,
-            "swaymsg exists but get_tree failed — not a Sway session?"
-        ),
+    // --- 2. compositor IPC ---------------------------------------------------
+    match crate::focus::backend() {
+        "niri" => match run("niri", &["msg", "-j", "version"]) {
+            Some(out) if out.status.success() => {
+                let ver = serde_json::from_slice::<serde_json::Value>(&out.stdout)
+                    .ok()
+                    .and_then(|v| {
+                        v.get("compositor")
+                            .and_then(|c| c.as_str())
+                            .map(str::to_string)
+                    })
+                    .unwrap_or_else(|| "?".to_string());
+                add!(Status::Ok, format!("niri IPC reachable (niri {ver})"));
+            }
+            Some(_) => add!(
+                Status::Fail,
+                "niri binary found but `niri msg` failed — is a niri session running ($NIRI_SOCKET)?"
+            ),
+            None => add!(
+                Status::Fail,
+                "$NIRI_SOCKET set but the `niri` binary is not in PATH"
+            ),
+        },
+        _ => match run("swaymsg", &["-t", "get_tree"]) {
+            Some(out) if out.status.success() => add!(Status::Ok, "swaymsg reachable (Sway)"),
+            Some(_) => add!(
+                Status::Fail,
+                "swaymsg exists but get_tree failed — not a Sway session?"
+            ),
+            None => add!(
+                Status::Fail,
+                "swaymsg not found — is Sway installed? (apt install sway)"
+            ),
+        },
+    }
+
+    // Focused-window app_id through the active backend (focus::focused_class).
+    match crate::focus::focused_class() {
+        Some(class) => add!(Status::Ok, format!("focused window app_id: {class}")),
         None => add!(
-            Status::Fail,
-            "swaymsg not found — is Sway installed? (apt install sway)"
+            Status::Warn,
+            "no focused-window app_id (nothing focused, or compositor IPC silent)"
         ),
     }
 
@@ -143,8 +175,8 @@ pub fn run_doctor(quiet: bool) -> Report {
     // --- 5. audio --------------------------------------------------------------
     {
         let ok = matches!(run("pw-record", &["--help"]), Some(o) if o.status.success())
-            || matches!(run("pactl", &["info"]), Some(_))
-            || matches!(run("pulseserver", &["-v"]), Some(_));
+            || run("pactl", &["info"]).is_some()
+            || run("pulseserver", &["-v"]).is_some();
         if ok {
             add!(Status::Ok, "PipeWire/Pulse audio present");
         } else {
@@ -185,7 +217,11 @@ pub fn run_doctor(quiet: bool) -> Report {
                     Status::Ok,
                     format!(
                         "Vulkan loader OK:\n{}",
-                        devs.join("\n").lines().map(|l| format!("  {l}")).collect::<Vec<_>>().join("\n")
+                        devs.join("\n")
+                            .lines()
+                            .map(|l| format!("  {l}"))
+                            .collect::<Vec<_>>()
+                            .join("\n")
                     )
                 );
             }
@@ -255,7 +291,10 @@ pub fn run_doctor(quiet: bool) -> Report {
             .into();
         let mut req = agent.get(&models_url);
         if !cfg.llm.api_key.trim().is_empty() {
-            req = req.header("Authorization", format!("Bearer {}", cfg.llm.api_key.trim()));
+            req = req.header(
+                "Authorization",
+                format!("Bearer {}", cfg.llm.api_key.trim()),
+            );
         }
         match req.call() {
             Ok(mut resp) if (200..300).contains(&resp.status().as_u16()) => {
@@ -326,10 +365,7 @@ pub fn run_doctor(quiet: bool) -> Report {
     {
         let dir = paths::runtime_dir();
         match std::fs::create_dir_all(&dir) {
-            Ok(()) => add!(
-                Status::Ok,
-                format!("runtime dir ok: {}", dir.display())
-            ),
+            Ok(()) => add!(Status::Ok, format!("runtime dir ok: {}", dir.display())),
             Err(e) => add!(
                 Status::Fail,
                 format!("runtime dir not creatable: {e} (XDG_RUNTIME_DIR?)")
@@ -337,12 +373,16 @@ pub fn run_doctor(quiet: bool) -> Report {
         }
         // lockfile sanity: try the lock briefly.
         match crate::toggle::lock_probe() {
-            crate::toggle::LockProbe::Free => add!(Status::Ok, "flock on lockfile works (no session running)"),
+            crate::toggle::LockProbe::Free => {
+                add!(Status::Ok, "flock on lockfile works (no session running)")
+            }
             crate::toggle::LockProbe::Busy => add!(
                 Status::Warn,
                 "lockfile held — a session is running (or a very recent one)"
             ),
-            crate::toggle::LockProbe::Error(e) => add!(Status::Fail, format!("lockfile unusable: {e}")),
+            crate::toggle::LockProbe::Error(e) => {
+                add!(Status::Fail, format!("lockfile unusable: {e}"))
+            }
         }
     }
 
@@ -362,7 +402,11 @@ pub fn print_report(r: &Report) {
             Status::Fail => "\x1b[31mfail\x1b[0m",
         };
         for (i, line) in msg.lines().enumerate() {
-            let prefix = if i == 0 { format!("[{tag}]") } else { "       ".to_string() };
+            let prefix = if i == 0 {
+                format!("[{tag}]")
+            } else {
+                "       ".to_string()
+            };
             println!("{prefix}  {line}");
         }
     }

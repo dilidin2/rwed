@@ -4,7 +4,7 @@
 //! - `clipboard`: snapshot clipboard → set text → synthetic Ctrl+V
 //!   (Ctrl+Shift+V in terminals) → restore clipboard. Atomic, instant.
 //! - `auto`: clipboard, choosing the paste combo from the focused window
-//!   class (swaymsg) against the config's terminal list.
+//!   class (compositor IPC) against the config's terminal list.
 //! - `type`: char-by-char via the uinput virtual keyboard. Slow but
 //!   universal — works where paste shortcuts are rebound. Used as the
 //!   fallback when the text contains characters we cannot key (non-ASCII).
@@ -53,9 +53,15 @@ fn open_keyboard() -> anyhow::Result<Device> {
 }
 
 /// Block until `swaymsg -t get_inputs` lists a keyboard named `name`.
-/// Up to 1 s of 5 ms-spaced polls; if swaymsg is unavailable (non-Sway
-/// session) there is nothing to observe, so fall back to a fixed delay.
+/// Up to 1 s of 5 ms-spaced polls. niri has no IPC command listing input
+/// devices, and if swaymsg is unavailable (non-Sway session) there is
+/// nothing to observe, so both fall back to the fixed delay below.
 fn wait_for_keyboard(name: &str) {
+    if crate::focus::backend() != "sway" {
+        log::info!("niri session: using fixed 200 ms keyboard registration delay");
+        thread::sleep(Duration::from_millis(200));
+        return;
+    }
     use std::time::Instant;
     let start = Instant::now();
     let deadline = Duration::from_millis(1000);
@@ -98,22 +104,50 @@ fn char_to_key(c: char) -> Option<(Key, bool)> {
     match c {
         'a'..='z' => {
             let k = match c {
-                'a' => Key::A, 'b' => Key::B, 'c' => Key::C, 'd' => Key::D,
-                'e' => Key::E, 'f' => Key::F, 'g' => Key::G, 'h' => Key::H,
-                'i' => Key::I, 'j' => Key::J, 'k' => Key::K, 'l' => Key::L,
-                'm' => Key::M, 'n' => Key::N, 'o' => Key::O, 'p' => Key::P,
-                'q' => Key::Q, 'r' => Key::R, 's' => Key::S, 't' => Key::T,
-                'u' => Key::U, 'v' => Key::V, 'w' => Key::W, 'x' => Key::X,
-                'y' => Key::Y, 'z' => Key::Z, _ => unreachable!(),
+                'a' => Key::A,
+                'b' => Key::B,
+                'c' => Key::C,
+                'd' => Key::D,
+                'e' => Key::E,
+                'f' => Key::F,
+                'g' => Key::G,
+                'h' => Key::H,
+                'i' => Key::I,
+                'j' => Key::J,
+                'k' => Key::K,
+                'l' => Key::L,
+                'm' => Key::M,
+                'n' => Key::N,
+                'o' => Key::O,
+                'p' => Key::P,
+                'q' => Key::Q,
+                'r' => Key::R,
+                's' => Key::S,
+                't' => Key::T,
+                'u' => Key::U,
+                'v' => Key::V,
+                'w' => Key::W,
+                'x' => Key::X,
+                'y' => Key::Y,
+                'z' => Key::Z,
+                _ => unreachable!(),
             };
             plain(k)
         }
         'A'..='Z' => char_to_key(c.to_ascii_lowercase()).map(|(k, _)| (k, true)),
         '0'..='9' => {
             let k = match c {
-                '0' => Key::_0, '1' => Key::_1, '2' => Key::_2, '3' => Key::_3,
-                '4' => Key::_4, '5' => Key::_5, '6' => Key::_6, '7' => Key::_7,
-                '8' => Key::_8, '9' => Key::_9, _ => unreachable!(),
+                '0' => Key::_0,
+                '1' => Key::_1,
+                '2' => Key::_2,
+                '3' => Key::_3,
+                '4' => Key::_4,
+                '5' => Key::_5,
+                '6' => Key::_6,
+                '7' => Key::_7,
+                '8' => Key::_8,
+                '9' => Key::_9,
+                _ => unreachable!(),
             };
             plain(k)
         }
@@ -194,16 +228,20 @@ fn click_combo(dev: &mut Device, keys: &[Key]) -> anyhow::Result<()> {
 
 fn type_text(dev: &mut Device, text: &str) -> anyhow::Result<()> {
     for c in text.chars() {
-        let (key, shift) = char_to_key(c).ok_or_else(|| {
-            anyhow::anyhow!("character {c:?} cannot be typed via uinput")
-        })?;
+        let (key, shift) = char_to_key(c)
+            .ok_or_else(|| anyhow::anyhow!("character {c:?} cannot be typed via uinput"))?;
         click_key(dev, key, shift)?;
     }
     Ok(())
 }
 
 /// Inject `text` at the cursor per the config's paste mode.
-pub fn inject(text: &str, paste_mode: &str, clipboard_restore: bool, terminal_classes: &[String]) -> InjectOutcome {
+pub fn inject(
+    text: &str,
+    paste_mode: &str,
+    clipboard_restore: bool,
+    terminal_classes: &[String],
+) -> InjectOutcome {
     let terminal = match focused_class() {
         Some(class) => {
             let is_term = terminal_classes.iter().any(|t| t == &class);
@@ -211,7 +249,7 @@ pub fn inject(text: &str, paste_mode: &str, clipboard_restore: bool, terminal_cl
             is_term
         }
         None => {
-            log::warn!("swaymsg unavailable; assuming non-terminal (Ctrl+V)");
+            log::warn!("focused window unknown; assuming non-terminal (Ctrl+V)");
             false
         }
     };
@@ -261,7 +299,10 @@ fn clipboard_inject(
         // Clipboard failed too — last resort is stdout so at least the
         // terminal shows what was said.
         eprintln!("rwed: clipboard set failed ({e}); transcript:\n{text}");
-        notify::notify("rwed", &format!("clipboard unavailable ({e}); transcript printed to stderr"));
+        notify::notify(
+            "rwed",
+            &format!("clipboard unavailable ({e}); transcript printed to stderr"),
+        );
         return InjectOutcome::ClipboardOnly(e.to_string());
     }
 
