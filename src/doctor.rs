@@ -203,51 +203,7 @@ pub fn run_doctor(quiet: bool) -> Report {
         }
     }
 
-    // --- 6. GPU / Vulkan ---------------------------------------------------------
-    {
-        match run("vulkaninfo", &["--summary"]) {
-            Some(out) if out.status.success() => {
-                let s = String::from_utf8_lossy(&out.stdout);
-                let devs: Vec<&str> = s
-                    .lines()
-                    .filter(|l| l.contains("apiVersion") || l.contains("deviceName"))
-                    .map(|l| l.trim())
-                    .collect();
-                add!(
-                    Status::Ok,
-                    format!(
-                        "Vulkan loader OK:\n{}",
-                        devs.join("\n")
-                            .lines()
-                            .map(|l| format!("  {l}"))
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    )
-                );
-            }
-            Some(_) => add!(
-                Status::Warn,
-                "vulkaninfo present but the loader failed (driver issue?)"
-            ),
-            None => add!(
-                Status::Warn,
-                "vulkaninfo not found (vulkan-tools) — cannot enumerate devices;\n\
-                 `rwed bench` will show whether the Vulkan backend actually loads"
-            ),
-        }
-
-        // Loader library check (the full backend test is `rwed bench`).
-        if Path::new("/usr/lib/x86_64-linux-gnu/libvulkan.so.1").exists() {
-            add!(Status::Ok, "libvulkan.so.1 present (loader)");
-        } else {
-            add!(
-                Status::Warn,
-                "libvulkan.so.1 not found — Vulkan backend will fail; CPU fallback only (apt install libvulkan1)"
-            );
-        }
-    }
-
-    // --- 7. model ------------------------------------------------------------------
+    // --- 6. model ------------------------------------------------------------------
     {
         let p = model::model_path(&cfg.model);
         match Path::new(&p).exists() {
@@ -274,7 +230,7 @@ pub fn run_doctor(quiet: bool) -> Report {
         }
     }
 
-    // --- 7b. LLM refine endpoint (only when enabled) ----------------------------
+    // --- 6b. LLM refine endpoint (only when enabled) ----------------------------
     if cfg.llm.is_enabled() {
         // Reachability hint only: GET {base}/models with a short timeout.
         // The refine pass is best-effort by design (falls back to the raw
@@ -361,7 +317,7 @@ pub fn run_doctor(quiet: bool) -> Report {
         }
     }
 
-    // --- 8. runtime dir ------------------------------------------------------------
+    // --- 7. runtime dir ------------------------------------------------------------
     {
         let dir = paths::runtime_dir();
         match std::fs::create_dir_all(&dir) {
