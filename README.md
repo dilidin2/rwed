@@ -55,7 +55,7 @@ The binary lives at `~/.local/bin/rwed` — make sure `~/.local/bin` is in
 your `$PATH`. First run auto-creates an annotated default config at
 `~/.config/rwed/rwed.toml`.
 
-No release is published yet — build from source:
+Build from source:
 
 ```sh
 cargo build --release

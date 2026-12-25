@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026
+
+First public release: on-demand, fully local voice input for Linux
+(Wayland; niri-primary, Sway legacy).
+
 ### Added
 
 - niri compositor backend behind the focus abstraction: `focus::backend()`
@@ -39,10 +44,3 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   step removed. No replacement in scope.
 - `build.rs` and `scripts/fetch-headers.sh` (whisper/vulkan link shim, dead
   after the engine swap).
-
-## [0.1.0] - 2026-12-24
-
-Initial public release: on-demand local dictation for Sway — whisper.cpp STT
-(Vulkan dGPU with CPU-int8 fallback), energy VAD, uinput + clipboard
-injection, tap-to-commit and hands-free modes, optional OpenAI-compatible
-LLM refine pass.
