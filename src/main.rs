@@ -1,7 +1,7 @@
 //! rwed — on-demand local voice dictation for Sway/Wayland.
 //!
 //! One binary, no daemon: `rwed` toggles a forked session process that
-//! records, transcribes locally (whisper.cpp) and pastes the text.
+//! records, transcribes locally (sherpa-onnx) and pastes the text.
 
 mod audio;
 mod bench;
@@ -26,7 +26,7 @@ use clap::{Parser, Subcommand};
 #[command(
     name = "rwed",
     version,
-    about = "on-demand local voice dictation for Sway/Wayland (whisper.cpp, Vulkan)"
+    about = "on-demand local voice dictation (niri or sway, local STT)"
 )]
 struct Cli {
     /// Verbose logging on stderr (session + child).
@@ -35,7 +35,7 @@ struct Cli {
     /// Override the configured model (config `model`) for this run.
     #[arg(long, global = true)]
     model: Option<String>,
-    /// Override the configured device, vulkan | cpu (config `device`).
+    /// Accepted for compatibility; the engine is CPU-only and ignores it.
     #[arg(long, global = true)]
     device: Option<String>,
     /// Skip the LLM refine pass for this run (config `llm.enabled`).
@@ -89,16 +89,16 @@ enum Command {
 enum ModelAction {
     List,
     Download {
-        /// Model name or language alias: "it" → small (multilingual),
-        /// "it-turbo" → turbo, "en" → small.en (default).
+        /// Any name or language alias; they all fold into the shipped
+        /// bundle (default: parakeet-v3).
         name: Option<String>,
     },
     Verify {
-        /// Model name or language alias (default: small.en).
+        /// Model name or language alias (default: parakeet-v3).
         name: Option<String>,
     },
     Remove {
-        /// Model name or language alias (default: small.en). Refuses the active default.
+        /// Model name or language alias (default: parakeet-v3). Refuses the active default.
         name: Option<String>,
     },
 }
@@ -204,10 +204,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             ModelAction::List => {
                 let models = crate::model::list_models();
                 if models.is_empty() {
-                    println!(
-                        "no models installed — run: rwed model download small.en (English) \
-                         or rwed model download it (Italian)"
-                    );
+                    println!("no models installed — run: rwed model download parakeet-v3");
                 }
                 for (name, size) in models {
                     println!("{name:16} {:>6.1} MiB", size / (1024 * 1024));
@@ -215,7 +212,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 Ok(())
             }
             ModelAction::Download { name } => {
-                let name = name.unwrap_or_else(|| "small.en".into());
+                let name = name.unwrap_or_else(|| "parakeet-v3".into());
                 let r = crate::model::resolve_name(&name);
                 let msg = crate::model::download(&r.model)?;
                 println!("{msg}");
@@ -230,7 +227,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 Ok(())
             }
             ModelAction::Verify { name } => {
-                let name = name.unwrap_or_else(|| "small.en".into());
+                let name = name.unwrap_or_else(|| "parakeet-v3".into());
                 let r = crate::model::resolve_name(&name);
                 let (sha, ok) = crate::model::verify(&r.model)?;
                 println!(
@@ -245,7 +242,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 Ok(())
             }
             ModelAction::Remove { name } => {
-                let name = name.unwrap_or_else(|| "small.en".into());
+                let name = name.unwrap_or_else(|| "parakeet-v3".into());
                 let r = crate::model::resolve_name(&name);
                 crate::model::remove(&r.model)?;
                 println!("{} removed", r.model);
